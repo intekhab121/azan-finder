@@ -1,0 +1,274 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isNotSuspended() {
+      return isSignedIn() &&
+        (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+         userDoc().isSuspended != true);
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        (request.auth.token.superAdmin == true ||
+         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          userDoc().role == 'super_admin' &&
+          userDoc().isSuspended != true));
+    }
+
+    function isMasjidAdmin(masjidId) {
+      return isSignedIn() && isNotSuspended() &&
+        exists(/databases/$(database)/documents/masjid_admins/$(masjidId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/masjid_admins/$(masjidId + '_' + request.auth.uid)).data.isActive == true;
+    }
+
+    function isMasjidVerified(masjidId) {
+      return exists(/databases/$(database)/documents/masjids/$(masjidId)) &&
+        get(/databases/$(database)/documents/masjids/$(masjidId)).data.verificationStatus == 'verified';
+    }
+
+    function isOrgAdmin(organizationId) {
+      return isSignedIn() && isNotSuspended() &&
+        exists(/databases/$(database)/documents/organization_admins/$(organizationId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/organization_admins/$(organizationId + '_' + request.auth.uid)).data.isActive == true;
+    }
+
+    function isOrgVerified(organizationId) {
+      return exists(/databases/$(database)/documents/organizations/$(organizationId)) &&
+        get(/databases/$(database)/documents/organizations/$(organizationId)).data.verificationStatus == 'verified';
+    }
+
+    // 1. Users: self-read, self-update safe profile fields only (never role or isSuspended)
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isSuperAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'user'
+        && request.resource.data.isSuspended == false;
+      allow update: if isSuperAdmin() ||
+        (isOwner(uid)
+         && request.resource.data.uid == resource.data.uid
+         && request.resource.data.role == resource.data.role
+         && request.resource.data.isSuspended == resource.data.isSuspended);
+      allow delete: if false;
+    }
+
+    // 2. Masjids: public can read verified masjids; creator/admin/super_admin can read pending/rejected/suspended
+    match /masjids/{masjidId} {
+      allow read: if resource.data.verificationStatus == 'verified'
+        || isSuperAdmin()
+        || isMasjidAdmin(masjidId)
+        || (isSignedIn() && resource.data.primaryAdminUid == request.auth.uid);
+
+      // Creation must start in 'pending' status; verificationStatus can ONLY be changed by Super Admin
+      allow create: if isNotSuspended()
+        && request.resource.data.masjidId == masjidId
+        && request.resource.data.primaryAdminUid == request.auth.uid
+        && request.resource.data.verificationStatus == 'pending';
+
+      allow update: if isSuperAdmin() ||
+        (isMasjidAdmin(masjidId)
+         && resource.data.verificationStatus != 'suspended'
+         && request.resource.data.verificationStatus == resource.data.verificationStatus
+         && request.resource.data.masjidId == resource.data.masjidId
+         && request.resource.data.primaryAdminUid == resource.data.primaryAdminUid);
+
+      allow delete: if false;
+    }
+
+    // 3. Mosque Admins: read by admin/super_admin; mutations via Cloud Functions or Super Admin / Mosque Owner
+    match /masjid_admins/{docId} {
+      allow read: if isSuperAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid)
+        || (isSignedIn() && isMasjidAdmin(resource.data.masjidId));
+      allow write: if isSuperAdmin();
+    }
+
+    // 4. Mosque Verifications
+    match /masjid_verifications/{verificationId} {
+      allow read: if isSuperAdmin()
+        || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
+        || (isSignedIn() && isMasjidAdmin(resource.data.masjidId));
+      allow create: if isNotSuspended()
+        && request.resource.data.submittedByUid == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // 5. External Google Place -> Canonical Masjid mapping
+    match /masjid_external_places/{placeId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // 6. Duplicate Candidates
+    match /duplicate_candidates/{candidateId} {
+      allow read: if isSuperAdmin();
+      allow create: if isNotSuspended();
+      allow update: if isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // 7. Prayer Timings: readable for verified masjids (or admins); writable ONLY by verified/authorized Masjid Admin or Super Admin
+    match /prayer_timings/{masjidId} {
+      allow read: if isMasjidVerified(masjidId) || isMasjidAdmin(masjidId) || isSuperAdmin();
+      allow create, update: if isSuperAdmin() ||
+        (isMasjidAdmin(masjidId)
+         && get(/databases/$(database)/documents/masjids/$(masjidId)).data.verificationStatus != 'suspended'
+         && request.resource.data.masjidId == masjidId);
+      allow delete: if false;
+    }
+
+    // 8. Timetable History: readable by verified masjid followers/admins; append-only via Cloud Functions
+    match /timetable_history/{historyId} {
+      allow read: if isSuperAdmin() || isMasjidAdmin(resource.data.masjidId) || isMasjidVerified(resource.data.masjidId);
+      allow write: if false; // Server-written only
+    }
+
+    // 9. Followed Masjids (unlimited per user)
+    match /user_followed_masjids/{docId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isNotSuspended()
+        && docId == request.auth.uid + '_' + request.resource.data.masjidId
+        && request.resource.data.uid == request.auth.uid
+        && isMasjidVerified(request.resource.data.masjidId);
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // 10. Active Prayer Masjid (strictly 1 doc per uid)
+    match /user_active_prayer_masjid/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isNotSuspended()
+        && request.resource.data.uid == uid
+        && (request.resource.data.activeMasjidId == null || isMasjidVerified(request.resource.data.activeMasjidId));
+      allow delete: if isOwner(uid);
+    }
+
+    // 11. Notification Preferences
+    match /notification_preferences/{uid} {
+      allow read, write: if isOwner(uid) && isNotSuspended();
+    }
+
+    // 12. Announcements: ONLY authorized Masjid Admins (non-suspended) or Verified Organization Admins can publish
+    match /announcements/{announcementId} {
+      allow read: if resource.data.status == 'active'
+        || isSuperAdmin()
+        || (resource.data.sourceType == 'masjid' && isMasjidAdmin(resource.data.sourceId))
+        || (resource.data.sourceType == 'organization' && isOrgAdmin(resource.data.sourceId));
+
+      allow create: if isNotSuspended()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.status == 'active'
+        && (
+          (request.resource.data.sourceType == 'masjid'
+            && isMasjidAdmin(request.resource.data.sourceId)
+            && isMasjidVerified(request.resource.data.sourceId))
+          ||
+          (request.resource.data.sourceType == 'organization'
+            && isOrgAdmin(request.resource.data.sourceId)
+            && isOrgVerified(request.resource.data.sourceId))
+        );
+
+      allow update: if isSuperAdmin()
+        || (resource.data.sourceType == 'masjid' && isMasjidAdmin(resource.data.sourceId))
+        || (resource.data.sourceType == 'organization' && isOrgAdmin(resource.data.sourceId));
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // 13. Announcement Media
+    match /announcement_media/{mediaId} {
+      allow read: if true;
+      allow create: if isNotSuspended()
+        && request.resource.data.uploadedByUid == request.auth.uid
+        && (
+          (request.resource.data.sourceType == 'masjid' && isMasjidAdmin(request.resource.data.sourceId))
+          || (request.resource.data.sourceType == 'organization' && isOrgAdmin(request.resource.data.sourceId))
+        );
+      allow delete: if isSuperAdmin();
+      allow update: if false;
+    }
+
+    // 14. Organizations & Foundations
+    match /organizations/{organizationId} {
+      allow read: if resource.data.verificationStatus == 'verified'
+        || isSuperAdmin()
+        || isOrgAdmin(organizationId);
+      allow create: if isNotSuspended()
+        && request.resource.data.organizationId == organizationId
+        && request.resource.data.verificationStatus == 'pending';
+      allow update: if isSuperAdmin()
+        || (isOrgAdmin(organizationId)
+            && resource.data.verificationStatus != 'suspended'
+            && request.resource.data.verificationStatus == resource.data.verificationStatus);
+      allow delete: if false;
+    }
+
+    // 15. Organization Admins
+    match /organization_admins/{docId} {
+      allow read: if isSuperAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid)
+        || (isSignedIn() && isOrgAdmin(resource.data.organizationId));
+      allow write: if isSuperAdmin();
+    }
+
+    // 16. Organization Verifications
+    match /organization_verifications/{verificationId} {
+      allow read: if isSuperAdmin()
+        || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
+        || (isSignedIn() && isOrgAdmin(resource.data.organizationId));
+      allow create: if isNotSuspended()
+        && request.resource.data.submittedByUid == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // 17. Organization Followers
+    match /organization_followers/{docId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isNotSuspended()
+        && docId == request.auth.uid + '_' + request.resource.data.organizationId
+        && request.resource.data.uid == request.auth.uid
+        && isOrgVerified(request.resource.data.organizationId);
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // 18. Reports
+    match /reports/{reportId} {
+      allow read: if isSuperAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isNotSuspended()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.status == 'open';
+      allow update: if isSuperAdmin();
+      allow delete: if false;
+    }
+
+    // 19. Audit Logs: strictly server-written, read-only for Super Admin
+    match /audit_logs/{logId} {
+      allow read: if isSuperAdmin();
+      allow write: if false;
+    }
+
+    // 20. Places Tile Cache: read by signed-in users, write by Cloud Functions
+    match /places_tile_cache/{tileId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+  }
+}

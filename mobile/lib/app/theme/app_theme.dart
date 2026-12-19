@@ -1,0 +1,219 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+/// Soft Mint-White & Deep Emerald-Sage theme matching the reference UI mockups.
+class AppColors {
+  AppColors._();
+
+  // Light Palette (Soft Mint-White + Calm Emerald)
+  static const Color canvas = Color(0xFFF3F8F5);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color softContainer = Color(0xFFE0F1E7);
+  static const Color softMintTint = Color(0xFFEAF5EE);
+  static const Color softBorder = Color(0xFFD9E7DF);
+
+  static const Color primarySage = Color(0xFF0F6B47);
+  static const Color primaryDeep = Color(0xFF0B5337);
+  static const Color secondaryJade = Color(0xFF3A8D6B);
+  static const Color textPrimary = Color(0xFF10241B);
+  static const Color textSecondary = Color(0xFF5A7065);
+
+  // Verification Status Indicators
+  static const Color verifiedGreen = Color(0xFF168358);
+  static const Color verifiedBg = Color(0xFFE3F3EA);
+  static const Color unlistedRed = Color(0xFFC94B4B);
+  static const Color unlistedBg = Color(0xFFFAEAEA);
+  static const Color pendingAmber = Color(0xFFB58238);
+  static const Color pendingBg = Color(0xFFFAF3E4);
+
+  // Dark Palette
+  static const Color darkCanvas = Color(0xFF101914);
+  static const Color darkSurface = Color(0xFF18251E);
+  static const Color darkContainer = Color(0xFF213329);
+  static const Color darkPrimaryMint = Color(0xFF6BC295);
+  static const Color darkTextPrimary = Color(0xFFEBF3EE);
+  static const Color darkTextSecondary = Color(0xFFA3B8AC);
+}
+
+class AppTheme {
+  AppTheme._();
+
+  static TextTheme _buildTextTheme(TextTheme base, Color primary, Color muted) {
+    final jakarta = GoogleFonts.plusJakartaSansTextTheme(base);
+    return jakarta.copyWith(
+      headlineSmall: jakarta.headlineSmall?.copyWith(
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.4,
+        color: primary,
+      ),
+      titleLarge: jakarta.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+        color: primary,
+      ),
+      titleMedium: jakarta.titleMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: primary,
+      ),
+      bodyMedium: jakarta.bodyMedium?.copyWith(
+        height: 1.38,
+        color: primary,
+      ),
+      bodySmall: jakarta.bodySmall?.copyWith(
+        height: 1.35,
+        color: muted,
+      ),
+    );
+  }
+
+  static ThemeData light() {
+    final base = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+    );
+    final scheme = ColorScheme.fromSeed(
+      seedColor: AppColors.primarySage,
+      brightness: Brightness.light,
+      surface: AppColors.surface,
+      primary: AppColors.primarySage,
+      secondary: AppColors.secondaryJade,
+      primaryContainer: AppColors.softContainer,
+      onPrimaryContainer: AppColors.textPrimary,
+      outline: AppColors.softBorder,
+    );
+
+    return base.copyWith(
+      colorScheme: scheme,
+      scaffoldBackgroundColor: AppColors.canvas,
+      textTheme: _buildTextTheme(
+        base.textTheme,
+        AppColors.textPrimary,
+        AppColors.textSecondary,
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: AppColors.canvas,
+        foregroundColor: AppColors.textPrimary,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        centerTitle: false,
+        titleTextStyle: GoogleFonts.plusJakartaSans(
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.3,
+          color: AppColors.textPrimary,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: AppColors.surface,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppColors.softBorder, width: 1),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: AppColors.surface,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: const BorderSide(color: AppColors.softBorder),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: const BorderSide(color: AppColors.softBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: const BorderSide(color: AppColors.primarySage, width: 1.5),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.primarySage,
+          foregroundColor: Colors.white,
+          textStyle: GoogleFonts.plusJakartaSans(
+            fontWeight: FontWeight.w600,
+            fontSize: 13.5,
+          ),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.textPrimary,
+          backgroundColor: AppColors.surface,
+          textStyle: GoogleFonts.plusJakartaSans(
+            fontWeight: FontWeight.w600,
+            fontSize: 13.5,
+          ),
+          side: const BorderSide(color: AppColors.softBorder, width: 1.2),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: AppColors.softContainer,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return GoogleFonts.plusJakartaSans(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? AppColors.primarySage : AppColors.textSecondary,
+          );
+        }),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: AppColors.surface,
+        selectedColor: AppColors.primarySage,
+        side: const BorderSide(color: AppColors.softBorder),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+    );
+  }
+
+  static ThemeData dark() {
+    final base = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+    );
+    final scheme = ColorScheme.fromSeed(
+      seedColor: AppColors.darkPrimaryMint,
+      brightness: Brightness.dark,
+      surface: AppColors.darkSurface,
+      primary: AppColors.darkPrimaryMint,
+      primaryContainer: AppColors.darkContainer,
+    );
+
+    return base.copyWith(
+      colorScheme: scheme,
+      scaffoldBackgroundColor: AppColors.darkCanvas,
+      textTheme: _buildTextTheme(
+        base.textTheme,
+        AppColors.darkTextPrimary,
+        AppColors.darkTextSecondary,
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: AppColors.darkCanvas,
+        foregroundColor: AppColors.darkTextPrimary,
+        elevation: 0,
+      ),
+      cardTheme: CardThemeData(
+        color: AppColors.darkSurface,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,564 @@
+enum UserRole { user, mosqueAdmin, organizationAdmin, superAdmin }
+
+enum VerificationStatus { pending, verified, rejected, suspended }
+
+enum ScheduleType { regular, ramadan, temporary }
+
+class AppUser {
+  final String uid;
+  final String displayName;
+  final String? email;
+  final String? phoneNumber;
+  final UserRole role;
+  final String preferredLanguage;
+  final String timeFormat; // '12h' | '24h'
+  final bool isSuspended;
+
+  const AppUser({
+    required this.uid,
+    required this.displayName,
+    this.email,
+    this.phoneNumber,
+    this.role = UserRole.user,
+    this.preferredLanguage = 'en',
+    this.timeFormat = '12h',
+    this.isSuspended = false,
+  });
+
+  factory AppUser.fromMap(Map<String, dynamic> map) {
+    return AppUser(
+      uid: map['uid'] as String? ?? '',
+      displayName: map['displayName'] as String? ?? 'Namazi',
+      email: map['email'] as String?,
+      phoneNumber: map['phoneNumber'] as String?,
+      role: _parseRole(map['role'] as String?),
+      preferredLanguage: map['preferredLanguage'] as String? ?? 'en',
+      timeFormat: map['timeFormat'] as String? ?? '12h',
+      isSuspended: map['isSuspended'] as bool? ?? false,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'uid': uid,
+        'displayName': displayName,
+        'email': email,
+        'phoneNumber': phoneNumber,
+        'role': switch (role) {
+          UserRole.user => 'user',
+          UserRole.mosqueAdmin => 'mosque_admin',
+          UserRole.organizationAdmin => 'organization_admin',
+          UserRole.superAdmin => 'super_admin',
+        },
+        'preferredLanguage': preferredLanguage,
+        'timeFormat': timeFormat,
+        'isSuspended': isSuspended,
+      };
+
+  static UserRole _parseRole(String? raw) => switch (raw) {
+        'mosque_admin' => UserRole.mosqueAdmin,
+        'organization_admin' => UserRole.organizationAdmin,
+        'super_admin' => UserRole.superAdmin,
+        _ => UserRole.user,
+      };
+}
+
+class PrayerTimings {
+  final String masjidId;
+  final String timezone;
+  final String fajrAdhan;
+  final String fajrJamaat;
+  final String dhuhrAdhan;
+  final String dhuhrJamaat;
+  final String asrAdhan;
+  final String asrJamaat;
+  final String maghribAdhan;
+  final String maghribJamaat;
+  final String ishaAdhan;
+  final String ishaJamaat;
+  final String jumuahAdhan;
+  final String jumuahJamaat;
+  final ScheduleType scheduleType;
+  final int version;
+
+  const PrayerTimings({
+    required this.masjidId,
+    this.timezone = 'Asia/Kolkata',
+    required this.fajrAdhan,
+    required this.fajrJamaat,
+    required this.dhuhrAdhan,
+    required this.dhuhrJamaat,
+    required this.asrAdhan,
+    required this.asrJamaat,
+    required this.maghribAdhan,
+    required this.maghribJamaat,
+    required this.ishaAdhan,
+    required this.ishaJamaat,
+    required this.jumuahAdhan,
+    required this.jumuahJamaat,
+    this.scheduleType = ScheduleType.regular,
+    this.version = 1,
+  });
+
+  List<({String key, String label, String adhan, String jamaat})> get rows => [
+        (key: 'fajr', label: 'Fajr', adhan: fajrAdhan, jamaat: fajrJamaat),
+        (key: 'dhuhr', label: 'Dhuhr', adhan: dhuhrAdhan, jamaat: dhuhrJamaat),
+        (key: 'asr', label: 'Asr', adhan: asrAdhan, jamaat: asrJamaat),
+        (
+          key: 'maghrib',
+          label: 'Maghrib',
+          adhan: maghribAdhan,
+          jamaat: maghribJamaat
+        ),
+        (key: 'isha', label: 'Isha', adhan: ishaAdhan, jamaat: ishaJamaat),
+        (
+          key: 'jumuah',
+          label: "Jumu'ah",
+          adhan: jumuahAdhan,
+          jamaat: jumuahJamaat
+        ),
+      ];
+
+  factory PrayerTimings.fromMap(Map<String, dynamic> map) {
+    return PrayerTimings(
+      masjidId: map['masjidId'] as String? ?? '',
+      timezone: map['timezone'] as String? ?? 'Asia/Kolkata',
+      fajrAdhan: map['fajrAdhan'] as String? ?? '04:45',
+      fajrJamaat: map['fajrJamaat'] as String? ?? '05:15',
+      dhuhrAdhan: map['dhuhrAdhan'] as String? ?? '12:30',
+      dhuhrJamaat: map['dhuhrJamaat'] as String? ?? '13:00',
+      asrAdhan: map['asrAdhan'] as String? ?? '16:15',
+      asrJamaat: map['asrJamaat'] as String? ?? '16:45',
+      maghribAdhan: map['maghribAdhan'] as String? ?? '18:10',
+      maghribJamaat: map['maghribJamaat'] as String? ?? '18:15',
+      ishaAdhan: map['ishaAdhan'] as String? ?? '19:45',
+      ishaJamaat: map['ishaJamaat'] as String? ?? '20:15',
+      jumuahAdhan: map['jumuahAdhan'] as String? ?? '12:30',
+      jumuahJamaat: map['jumuahJamaat'] as String? ?? '13:15',
+      scheduleType: switch (map['scheduleType']) {
+        'ramadan' => ScheduleType.ramadan,
+        'temporary' => ScheduleType.temporary,
+        _ => ScheduleType.regular,
+      },
+      version: (map['version'] as num?)?.toInt() ?? 1,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'masjidId': masjidId,
+        'timezone': timezone,
+        'fajrAdhan': fajrAdhan,
+        'fajrJamaat': fajrJamaat,
+        'dhuhrAdhan': dhuhrAdhan,
+        'dhuhrJamaat': dhuhrJamaat,
+        'asrAdhan': asrAdhan,
+        'asrJamaat': asrJamaat,
+        'maghribAdhan': maghribAdhan,
+        'maghribJamaat': maghribJamaat,
+        'ishaAdhan': ishaAdhan,
+        'ishaJamaat': ishaJamaat,
+        'jumuahAdhan': jumuahAdhan,
+        'jumuahJamaat': jumuahJamaat,
+        'scheduleType': scheduleType.name,
+        'version': version,
+      };
+}
+
+class Masjid {
+  final String masjidId;
+  final String name;
+  final String? localName;
+  final String? photoUrl;
+  final String address;
+  final String state;
+  final String district;
+  final String city;
+  final String locality;
+  final double latitude;
+  final double longitude;
+  final String geohash;
+  final String timezone;
+  final VerificationStatus verificationStatus;
+  final String? googlePlaceId;
+  final String primaryAdminUid;
+  final String contactName;
+  final String contactPhone;
+  final int followerCount;
+  final PrayerTimings? timings;
+
+  const Masjid({
+    required this.masjidId,
+    required this.name,
+    this.localName,
+    this.photoUrl,
+    required this.address,
+    required this.state,
+    required this.district,
+    required this.city,
+    required this.locality,
+    required this.latitude,
+    required this.longitude,
+    required this.geohash,
+    this.timezone = 'Asia/Kolkata',
+    required this.verificationStatus,
+    this.googlePlaceId,
+    required this.primaryAdminUid,
+    required this.contactName,
+    required this.contactPhone,
+    this.followerCount = 0,
+    this.timings,
+  });
+
+  bool get isVerified => verificationStatus == VerificationStatus.verified;
+
+  Masjid copyWith({
+    VerificationStatus? verificationStatus,
+    PrayerTimings? timings,
+    String? name,
+    String? address,
+    String? googlePlaceId,
+  }) {
+    return Masjid(
+      masjidId: masjidId,
+      name: name ?? this.name,
+      localName: localName,
+      photoUrl: photoUrl,
+      address: address ?? this.address,
+      state: state,
+      district: district,
+      city: city,
+      locality: locality,
+      latitude: latitude,
+      longitude: longitude,
+      geohash: geohash,
+      timezone: timezone,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      googlePlaceId: googlePlaceId ?? this.googlePlaceId,
+      primaryAdminUid: primaryAdminUid,
+      contactName: contactName,
+      contactPhone: contactPhone,
+      followerCount: followerCount,
+      timings: timings ?? this.timings,
+    );
+  }
+
+  factory Masjid.fromMap(Map<String, dynamic> map, {PrayerTimings? timings}) {
+    return Masjid(
+      masjidId: map['masjidId'] as String? ?? '',
+      name: map['name'] as String? ?? '',
+      localName: map['localName'] as String?,
+      photoUrl: map['photoUrl'] as String?,
+      address: map['address'] as String? ?? '',
+      state: map['state'] as String? ?? '',
+      district: map['district'] as String? ?? '',
+      city: map['city'] as String? ?? '',
+      locality: map['locality'] as String? ?? '',
+      latitude: (map['latitude'] as num?)?.toDouble() ?? 0.0,
+      longitude: (map['longitude'] as num?)?.toDouble() ?? 0.0,
+      geohash: map['geohash'] as String? ?? '',
+      timezone: map['timezone'] as String? ?? 'Asia/Kolkata',
+      verificationStatus: _parseStatus(map['verificationStatus'] as String?),
+      googlePlaceId: map['googlePlaceId'] as String?,
+      primaryAdminUid: map['primaryAdminUid'] as String? ?? '',
+      contactName: map['contactName'] as String? ?? '',
+      contactPhone: map['contactPhone'] as String? ?? '',
+      followerCount: (map['followerCount'] as num?)?.toInt() ?? 0,
+      timings: timings,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'masjidId': masjidId,
+        'name': name,
+        'nameNormalized': name.toLowerCase().trim(),
+        'localName': localName,
+        'photoUrl': photoUrl,
+        'address': address,
+        'state': state,
+        'district': district,
+        'city': city,
+        'locality': locality,
+        'latitude': latitude,
+        'longitude': longitude,
+        'geohash': geohash,
+        'timezone': timezone,
+        'verificationStatus': verificationStatus.name,
+        'googlePlaceId': googlePlaceId,
+        'primaryAdminUid': primaryAdminUid,
+        'contactName': contactName,
+        'contactPhone': contactPhone,
+        'followerCount': followerCount,
+        'searchTokens': {
+          ...name.toLowerCase().split(RegExp(r'\s+')),
+          ...locality.toLowerCase().split(RegExp(r'\s+')),
+          ...city.toLowerCase().split(RegExp(r'\s+')),
+        }.where((e) => e.isNotEmpty).toList(),
+      };
+
+  static VerificationStatus _parseStatus(String? raw) => switch (raw) {
+        'verified' => VerificationStatus.verified,
+        'rejected' => VerificationStatus.rejected,
+        'suspended' => VerificationStatus.suspended,
+        _ => VerificationStatus.pending,
+      };
+}
+
+class ExternalPlace {
+  final String googlePlaceId;
+  final String name;
+  final String address;
+  final double latitude;
+  final double longitude;
+
+  const ExternalPlace({
+    required this.googlePlaceId,
+    required this.name,
+    required this.address,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  factory ExternalPlace.fromMap(Map<String, dynamic> map) {
+    return ExternalPlace(
+      googlePlaceId: map['googlePlaceId'] as String? ?? '',
+      name: map['name'] as String? ?? '',
+      address: map['address'] as String? ?? '',
+      latitude: (map['latitude'] as num?)?.toDouble() ?? 0.0,
+      longitude: (map['longitude'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class DiscoveryMosqueItem {
+  final String id;
+  final bool isVerified;
+  final String? canonicalMasjidId;
+  final String? googlePlaceId;
+  final String name;
+  final String address;
+  final double latitude;
+  final double longitude;
+  final double distanceMeters;
+  final Masjid? masjid;
+
+  const DiscoveryMosqueItem({
+    required this.id,
+    required this.isVerified,
+    this.canonicalMasjidId,
+    this.googlePlaceId,
+    required this.name,
+    required this.address,
+    required this.latitude,
+    required this.longitude,
+    required this.distanceMeters,
+    this.masjid,
+  });
+}
+
+class DuplicateCandidateItem {
+  final String candidateId;
+  final String existingMasjidId;
+  final String? googlePlaceId;
+  final String candidateName;
+  final double distanceMeters;
+  final double nameSimilarity;
+  final String status;
+
+  const DuplicateCandidateItem({
+    required this.candidateId,
+    required this.existingMasjidId,
+    this.googlePlaceId,
+    required this.candidateName,
+    required this.distanceMeters,
+    required this.nameSimilarity,
+    this.status = 'open',
+  });
+}
+
+class ActivePrayerSettings {
+  final String uid;
+  final String? activeMasjidId;
+  final bool alertsEnabled;
+  final List<int> reminderOffsetsMinutes;
+  final List<String> enabledPrayers;
+
+  const ActivePrayerSettings({
+    required this.uid,
+    this.activeMasjidId,
+    this.alertsEnabled = false,
+    this.reminderOffsetsMinutes = const [15],
+    this.enabledPrayers = const [
+      'fajr',
+      'dhuhr',
+      'asr',
+      'maghrib',
+      'isha',
+      'jumuah',
+    ],
+  });
+}
+
+class NotificationPreferences {
+  final bool prayerRemindersEnabled;
+  final bool mosqueAnnouncementsEnabled;
+  final bool foundationAnnouncementsEnabled;
+  final bool generalNotificationsEnabled;
+
+  const NotificationPreferences({
+    this.prayerRemindersEnabled = true,
+    this.mosqueAnnouncementsEnabled = true,
+    this.foundationAnnouncementsEnabled = true,
+    this.generalNotificationsEnabled = true,
+  });
+
+  NotificationPreferences copyWith({
+    bool? prayerRemindersEnabled,
+    bool? mosqueAnnouncementsEnabled,
+    bool? foundationAnnouncementsEnabled,
+    bool? generalNotificationsEnabled,
+  }) {
+    return NotificationPreferences(
+      prayerRemindersEnabled:
+          prayerRemindersEnabled ?? this.prayerRemindersEnabled,
+      mosqueAnnouncementsEnabled:
+          mosqueAnnouncementsEnabled ?? this.mosqueAnnouncementsEnabled,
+      foundationAnnouncementsEnabled:
+          foundationAnnouncementsEnabled ?? this.foundationAnnouncementsEnabled,
+      generalNotificationsEnabled:
+          generalNotificationsEnabled ?? this.generalNotificationsEnabled,
+    );
+  }
+}
+
+class Announcement {
+  final String announcementId;
+  final String sourceType; // 'masjid' | 'organization'
+  final String sourceId;
+  final String sourceName;
+  final String authorUid;
+  final String category;
+  final String title;
+  final String description;
+  final List<String> mediaUrls;
+  final bool isImportantPush;
+  final DateTime createdAt;
+
+  const Announcement({
+    required this.announcementId,
+    required this.sourceType,
+    required this.sourceId,
+    required this.sourceName,
+    required this.authorUid,
+    required this.category,
+    required this.title,
+    required this.description,
+    this.mediaUrls = const [],
+    this.isImportantPush = false,
+    required this.createdAt,
+  });
+
+  factory Announcement.fromMap(Map<String, dynamic> map) {
+    final createdMs = (map['createdAtMs'] as num?)?.toInt() ??
+        DateTime.now().millisecondsSinceEpoch;
+    return Announcement(
+      announcementId: map['announcementId'] as String? ?? '',
+      sourceType: map['sourceType'] as String? ?? 'masjid',
+      sourceId: map['sourceId'] as String? ?? '',
+      sourceName: map['sourceName'] as String? ?? '',
+      authorUid: map['authorUid'] as String? ?? '',
+      category: map['category'] as String? ?? 'community',
+      title: map['title'] as String? ?? '',
+      description: map['description'] as String? ?? '',
+      mediaUrls: (map['mediaUrls'] as List?)?.cast<String>() ?? const [],
+      isImportantPush: map['isImportantPush'] as bool? ?? false,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(createdMs),
+    );
+  }
+}
+
+class Organization {
+  final String organizationId;
+  final String name;
+  final String category;
+  final String description;
+  final String? logoUrl;
+  final String address;
+  final String city;
+  final String state;
+  final String contactEmail;
+  final String contactPhone;
+  final VerificationStatus verificationStatus;
+  final int followerCount;
+
+  const Organization({
+    required this.organizationId,
+    required this.name,
+    required this.category,
+    required this.description,
+    this.logoUrl,
+    required this.address,
+    required this.city,
+    required this.state,
+    required this.contactEmail,
+    required this.contactPhone,
+    required this.verificationStatus,
+    this.followerCount = 0,
+  });
+
+  bool get isVerified => verificationStatus == VerificationStatus.verified;
+
+  Organization copyWith({VerificationStatus? verificationStatus}) {
+    return Organization(
+      organizationId: organizationId,
+      name: name,
+      category: category,
+      description: description,
+      logoUrl: logoUrl,
+      address: address,
+      city: city,
+      state: state,
+      contactEmail: contactEmail,
+      contactPhone: contactPhone,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      followerCount: followerCount,
+    );
+  }
+
+  factory Organization.fromMap(Map<String, dynamic> map) {
+    return Organization(
+      organizationId: map['organizationId'] as String? ?? '',
+      name: map['name'] as String? ?? '',
+      category: map['category'] as String? ?? 'foundation',
+      description: map['description'] as String? ?? '',
+      logoUrl: map['logoUrl'] as String?,
+      address: map['address'] as String? ?? '',
+      city: map['city'] as String? ?? '',
+      state: map['state'] as String? ?? '',
+      contactEmail: map['contactEmail'] as String? ?? '',
+      contactPhone: map['contactPhone'] as String? ?? '',
+      verificationStatus: Masjid._parseStatus(map['verificationStatus'] as String?),
+      followerCount: (map['followerCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class ReportTicket {
+  final String reportId;
+  final String targetType;
+  final String targetId;
+  final String reason;
+  final String details;
+  final String reporterUid;
+  final String status;
+  final DateTime createdAt;
+
+  const ReportTicket({
+    required this.reportId,
+    required this.targetType,
+    required this.targetId,
+    required this.reason,
+    required this.details,
+    required this.reporterUid,
+    this.status = 'open',
+    required this.createdAt,
+  });
+}

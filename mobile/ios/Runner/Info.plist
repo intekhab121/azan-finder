@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Smart Masjid Network</string>
+	<key>CFBundleName</key>
+	<string>smart_masjid_network</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Location is used to discover nearby mosques and calculate accurate distances.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photo access is used by mosque and organization administrators to upload verification documents and announcement posters.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglemaps</string>
+		<string>maps</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,47 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.superAdmin == true;
+    }
+
+    function isValidImage() {
+      return request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isValidVerificationDoc() {
+      return request.resource.size < 10 * 1024 * 1024
+        && (request.resource.contentType.matches('image/(jpeg|png|webp)')
+            || request.resource.contentType == 'application/pdf');
+    }
+
+    // Public masjid photos (verified or owner upload)
+    match /masjids/{masjidId}/photos/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && isValidImage();
+    }
+
+    // Private verification documents: readable ONLY by uploader or Super Admin
+    match /verifications/{entityType}/{entityId}/{uploaderUid}/{fileName} {
+      allow read: if isSuperAdmin() || (isSignedIn() && request.auth.uid == uploaderUid);
+      allow write: if isSignedIn() && request.auth.uid == uploaderUid && isValidVerificationDoc();
+    }
+
+    // Announcement posters & media
+    match /announcements/{sourceType}/{sourceId}/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && isValidImage();
+    }
+
+    // Organization logos & media
+    match /organizations/{organizationId}/media/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && isValidImage();
+    }
+  }
+}
