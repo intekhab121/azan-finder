@@ -97,54 +97,101 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
   final PrayerNotificationScheduler _scheduler;
 
   AppSessionNotifier(this._repo, this._scheduler)
-      : super(const AppSessionState(isLoading: true)) {
+      : super(const AppSessionState(isLoading: false)) {
     refresh();
   }
 
-  Future<void> refresh() async {
-    state = state.copyWith(isLoading: true);
-    final user = await _repo.getCurrentUser();
-    if (user == null) {
-      // Load default nearest verified masjid preview for guest users
-      Masjid? previewMasjid;
-      try {
-        previewMasjid = await _repo.getMasjidById('m_lal_1');
-      } catch (_) {}
-      state = state.copyWith(
-        clearUser: true,
-        isLoading: false,
-        followedMasjids: const [],
-        activeMasjid: previewMasjid,
-        clearActiveMasjid: previewMasjid == null,
-      );
-      return;
+  Future<void> refresh({bool showFullScreenLoader = false}) async {
+    if (showFullScreenLoader) {
+      state = state.copyWith(isLoading: true);
     }
+    try {
+      final user = await _repo
+          .getCurrentUser()
+          .timeout(const Duration(seconds: 6), onTimeout: () => state.user);
+      if (user == null) {
+        Masjid? previewMasjid = state.activeMasjid;
+        if (previewMasjid == null) {
+          try {
+            previewMasjid = await _repo
+                .getMasjidById('m_lal_1')
+                .timeout(const Duration(seconds: 5));
+          } catch (_) {}
+        }
+        state = state.copyWith(
+          clearUser: true,
+          isLoading: false,
+          followedMasjids: const [],
+          activeMasjid: previewMasjid,
+          clearActiveMasjid: previewMasjid == null,
+        );
+        return;
+      }
 
-    final followed = await _repo.getFollowedMasjids(user.uid);
-    final activeSettings = await _repo.getActivePrayerSettings(user.uid);
-    final prefs = await _repo.getNotificationPreferences(user.uid);
-    final activeMasjid = activeSettings.activeMasjidId != null
-        ? await _repo.getMasjidById(activeSettings.activeMasjidId!)
-        : null;
+      List<Masjid> followed = state.followedMasjids;
+      ActivePrayerSettings activeSettings = state.activePrayerSettings;
+      NotificationPreferences prefs = state.notificationPreferences;
 
-    await _scheduler.syncActiveMosqueSchedule(
-      activeMasjid: activeMasjid,
-      settings: activeSettings,
-      notificationPrefs: prefs,
-    );
+      try {
+        followed = await _repo
+            .getFollowedMasjids(user.uid)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
 
-    state = state.copyWith(
-      user: user,
-      isGuestBrowsing: false,
-      locale: Locale(user.preferredLanguage),
-      use24Hour: user.timeFormat == '24h',
-      followedMasjids: followed,
-      activePrayerSettings: activeSettings,
-      activeMasjid: activeMasjid,
-      clearActiveMasjid: activeMasjid == null,
-      notificationPreferences: prefs,
-      isLoading: false,
-    );
+      try {
+        activeSettings = await _repo
+            .getActivePrayerSettings(user.uid)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+
+      try {
+        prefs = await _repo
+            .getNotificationPreferences(user.uid)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+
+      Masjid? activeMasjid = state.activeMasjid;
+      if (activeSettings.activeMasjidId != null) {
+        try {
+          activeMasjid = await _repo
+              .getMasjidById(activeSettings.activeMasjidId!)
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {}
+      } else {
+        activeMasjid = null;
+      }
+
+      try {
+        await _scheduler
+            .syncActiveMosqueSchedule(
+              activeMasjid: activeMasjid,
+              settings: activeSettings,
+              notificationPrefs: prefs,
+            )
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {
+        // Never block app UI if device notification plugin/timezone fails
+      }
+
+      state = state.copyWith(
+        user: user,
+        isGuestBrowsing: false,
+        locale: Locale(user.preferredLanguage),
+        use24Hour: user.timeFormat == '24h',
+        followedMasjids: followed,
+        activePrayerSettings: activeSettings,
+        activeMasjid: activeMasjid,
+        clearActiveMasjid: activeMasjid == null,
+        notificationPreferences: prefs,
+        isLoading: false,
+      );
+    } catch (_) {
+      state = state.copyWith(isLoading: false);
+    } finally {
+      if (state.isLoading) {
+        state = state.copyWith(isLoading: false);
+      }
+    }
   }
 
   void enterGuestMode() {

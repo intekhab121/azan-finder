@@ -334,7 +334,7 @@ class _FilterPill extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(24),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
           decoration: BoxDecoration(
             color: selected ? AppColors.primarySage : AppColors.surface,
             borderRadius: BorderRadius.circular(24),
@@ -347,18 +347,21 @@ class _FilterPill extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                size: 14,
+                size: 13,
                 color: selected ? Colors.white : AppColors.textPrimary,
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
               Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: selected ? Colors.white : AppColors.textPrimary,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: selected ? Colors.white : AppColors.textPrimary,
+                    ),
                   ),
                 ),
               ),

@@ -200,7 +200,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
               Uri.parse('https://overpass-api.de/api/interpreter'),
               body: {'data': overpass},
             )
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 2));
         if (res.statusCode != 200) return const [];
         final json = jsonDecode(res.body) as Map<String, dynamic>;
         final elements = (json['elements'] as List?) ?? const [];

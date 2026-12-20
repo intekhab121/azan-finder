@@ -43,9 +43,9 @@ class _SkylineSilhouettePainter extends CustomPainter {
       ..color = const Color(0xFF1A7B55).withValues(alpha: 0.09)
       ..style = PaintingStyle.fill;
 
-    // Subtle crescent moon top-right
+    // Subtle crescent moon top-left/center-right (clear of top-right action button)
     canvas.drawCircle(
-      Offset(size.width * 0.84, size.height * 0.24),
+      Offset(size.width * 0.72, size.height * 0.22),
       13,
       paint,
     );
@@ -53,7 +53,7 @@ class _SkylineSilhouettePainter extends CustomPainter {
       ..color = const Color(0xFFDCEEE4)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(
-      Offset(size.width * 0.84 + 5, size.height * 0.24 - 3),
+      Offset(size.width * 0.72 + 5, size.height * 0.22 - 3),
       11,
       cut,
     );

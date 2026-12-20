@@ -44,23 +44,29 @@ class FlutterLocalNotificationDriver implements NotificationDriver {
   @override
   Future<void> initialize() async {
     if (_initialized) return;
-    tz_data.initializeTimeZones();
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const iosInit = DarwinInitializationSettings(
-      requestAlertPermission: false,
-      requestBadgePermission: false,
-      requestSoundPermission: false,
-    );
-    await _plugin.initialize(
-      const InitializationSettings(android: androidInit, iOS: iosInit),
-    );
-    _initialized = true;
+    try {
+      tz_data.initializeTimeZones();
+      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const iosInit = DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      );
+      await _plugin.initialize(
+        const InitializationSettings(android: androidInit, iOS: iosInit),
+      );
+      _initialized = true;
+    } catch (_) {
+      // Prevent OEM notification plugin issues from blocking app startup
+    }
   }
 
   @override
   Future<void> cancelAll() async {
-    await initialize();
-    await _plugin.cancelAll();
+    try {
+      await initialize();
+      await _plugin.cancelAll();
+    } catch (_) {}
   }
 
   @override
@@ -71,28 +77,30 @@ class FlutterLocalNotificationDriver implements NotificationDriver {
     required DateTime scheduledTime,
     required String timezoneName,
   }) async {
-    await initialize();
-    final location = tz.getLocation(timezoneName);
-    final zonedTime = tz.TZDateTime.from(scheduledTime, location);
+    try {
+      await initialize();
+      final location = tz.getLocation(timezoneName);
+      final zonedTime = tz.TZDateTime.from(scheduledTime, location);
 
-    const androidDetails = AndroidNotificationDetails(
-      'jamaat_reminders',
-      'Jamaat Prayer Reminders',
-      channelDescription: 'Offline scheduled prayer alerts for your single active mosque.',
-      importance: Importance.high,
-      priority: Priority.high,
-    );
-    const iosDetails = DarwinNotificationDetails();
-    await _plugin.zonedSchedule(
-      id,
-      title,
-      body,
-      zonedTime,
-      const NotificationDetails(android: androidDetails, iOS: iosDetails),
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-    );
+      const androidDetails = AndroidNotificationDetails(
+        'jamaat_reminders',
+        'Jamaat Prayer Reminders',
+        channelDescription: 'Offline scheduled prayer alerts for your single active mosque.',
+        importance: Importance.high,
+        priority: Priority.high,
+      );
+      const iosDetails = DarwinNotificationDetails();
+      await _plugin.zonedSchedule(
+        id,
+        title,
+        body,
+        zonedTime,
+        const NotificationDetails(android: androidDetails, iOS: iosDetails),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    } catch (_) {}
   }
 }
 
