@@ -28,6 +28,8 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   final Map<String, Set<String>> _followedOrgs = {};
   final List<DuplicateCandidateItem> _duplicates = [];
   final List<ReportTicket> _reports = [];
+  final List<Hadith> _hadiths = [];
+  final Map<String, List<QuranBookmark>> _quranBookmarks = {};
 
   LocalSmartMasjidRepository({bool seedDemoData = true}) {
     if (seedDemoData) _seed();
@@ -229,32 +231,48 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     _orgOwners['org_imarat'] = 'u_org_admin';
     _followedOrgs['u_namazi'] = {'org_imarat'};
 
-    _announcements.addAll([
-      Announcement(
-        announcementId: 'ann_1',
-        sourceType: 'masjid',
-        sourceId: 'm_lal_1',
-        sourceName: 'Lal Masjid',
-        authorUid: 'u_mosque_admin',
-        category: 'jumuah',
-        title: "Jumu'ah Khutbah Schedule",
-        description:
-            "First Jama'at at 1:15 PM. Please arrive 15 minutes early for Sunnah.",
-        isImportantPush: true,
-        createdAt: DateTime.now().subtract(const Duration(hours: 2)),
+    _hadiths.addAll(const [
+      Hadith(
+        hadithId: 'hadith-bukhari-001',
+        bookName: 'Sahih Bukhari',
+        chapter: 'Book of Revelation',
+        arabicText: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى',
+        englishText:
+            'Actions are judged by intentions, and every person will get what they intended.',
+        urduText:
+            'اعمال کا دارومدار نیتوں پر ہے اور ہر شخص کو وہی ملے گا جس کی اس نے نیت کی۔',
+        hindiText:
+            'कर्मों का दारोमदार नीयतों पर है और हर व्यक्ति को वही मिलेगा जिसकी उसने नीयत की।',
+        narrator: 'Umar ibn al-Khattab (RA)',
+        referenceCode: 'Sahih al-Bukhari 1',
+        showOnHome: true,
       ),
-      Announcement(
-        announcementId: 'ann_2',
-        sourceType: 'organization',
-        sourceId: 'org_imarat',
-        sourceName: 'Imarat-e-Sharia',
-        authorUid: 'u_org_admin',
-        category: 'ramadan',
-        title: 'Ramadan Preparation & Hilal Notice',
-        description:
-            'Official verified announcement regarding moon-sighting coordination across Bihar and Jharkhand.',
-        isImportantPush: true,
-        createdAt: DateTime.now().subtract(const Duration(hours: 5)),
+      Hadith(
+        hadithId: 'hadith-muslim-001',
+        bookName: 'Sahih Muslim',
+        chapter: 'Book of Purification',
+        arabicText: 'الطُّهُورُ شَطْرُ الإِيمَانِ وَالْحَمْدُ لِلَّهِ تَمْلأُ الْمِيزَانَ',
+        englishText:
+            'Cleanliness is half of faith, and Alhamdulillah fills the scale.',
+        urduText: 'پاکیزگی آدھا ایمان ہے اور الحمدللہ میزان کو بھر دیتا ہے۔',
+        hindiText: 'पवित्रता आधा ईमान है और अल्हम्दुलिल्लाह तराजू को भर देता है।',
+        narrator: 'Abu Malik al-Ashari (RA)',
+        referenceCode: 'Sahih Muslim 223',
+      ),
+      Hadith(
+        hadithId: 'hadith-riyad-001',
+        bookName: 'Riyad-us Saliheen',
+        chapter: 'Excellence of Congregational Prayer',
+        arabicText:
+            'صَلاَةُ الْجَمَاعَةِ تَفْضُلُ صَلاَةَ الْفَذِّ بِسَبْعٍ وَعِشْرِينَ دَرَجَةً',
+        englishText:
+            'Prayer in congregation is twenty-seven times more rewarding than prayer offered alone.',
+        urduText:
+            'باجماعت نماز اکیلے پڑھنے سے ستائیس درجہ زیادہ فضیلت رکھتی ہے۔',
+        hindiText:
+            'जमात के साथ नमाज़ अकेले पढ़ने से सत्ताईस दर्जे अधिक फ़ज़ीलत रखती है।',
+        narrator: 'Abdullah ibn Umar (RA)',
+        referenceCode: 'Riyad as-Salihin 1064',
       ),
     ]);
   }
@@ -343,30 +361,87 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     bool simulatePlacesUnavailable = false,
   }) async {
     final qLower = query.trim().toLowerCase();
+    bool matchesQuery(String text) {
+      if (qLower.isEmpty) return true;
+      if (text.toLowerCase().contains(qLower)) return true;
+      return DedupEngine.fuzzySearchScore(qLower, text) >= 0.56;
+    }
+
     final filteredInternal = _masjids.values.where((m) {
       if (!m.isVerified) return false;
       if (qLower.isEmpty) return true;
-      return m.name.toLowerCase().contains(qLower) ||
-          m.locality.toLowerCase().contains(qLower) ||
-          m.city.toLowerCase().contains(qLower) ||
-          m.address.toLowerCase().contains(qLower);
+      return matchesQuery('${m.name} ${m.locality} ${m.city} ${m.address}');
     }).toList();
 
     final filteredExternal = simulatePlacesUnavailable
         ? const <ExternalPlace>[]
         : _externalPlaces.where((p) {
             if (qLower.isEmpty) return true;
-            return p.name.toLowerCase().contains(qLower) ||
-                p.address.toLowerCase().contains(qLower);
+            return matchesQuery('${p.name} ${p.address}');
           }).toList();
 
-    return DedupEngine.mergeAndDeduplicate(
+    final dedup = DedupEngine.mergeAndDeduplicate(
       internalMasjids: filteredInternal,
       externalPlaces: filteredExternal,
       externalPlaceMapping: _externalPlaceMap,
       userLat: latitude,
       userLng: longitude,
     );
+
+    final suggestions = <String>[];
+    if (qLower.isNotEmpty) {
+      final hasExact = dedup.items
+          .any((i) => i.name.toLowerCase().contains(qLower));
+      if (!hasExact) {
+        final scored = _masjids.values
+            .where((m) => m.isVerified)
+            .map((m) => (
+                  name: m.name,
+                  score: DedupEngine.fuzzySearchScore(qLower, m.name),
+                ))
+            .where((e) => e.score >= 0.40)
+            .toList()
+          ..sort((a, b) => b.score.compareTo(a.score));
+        for (final entry in scored.take(3)) {
+          if (!suggestions.contains(entry.name)) {
+            suggestions.add(entry.name);
+          }
+        }
+      }
+    }
+
+    return DedupOutput(
+      items: dedup.items,
+      uncertainCandidates: dedup.uncertainCandidates,
+      suggestions: suggestions,
+    );
+  }
+
+  @override
+  Future<GeoPlaceMatch?> geocodePlaceQuery(String query) async {
+    final lower = query.trim().toLowerCase();
+    if (lower.contains('darbhanga')) {
+      return const GeoPlaceMatch(
+        latitude: 26.1542,
+        longitude: 85.8918,
+        displayName: 'Darbhanga, Bihar',
+      );
+    }
+    if (lower.contains('patna')) {
+      return const GeoPlaceMatch(
+        latitude: 25.6110,
+        longitude: 85.1570,
+        displayName: 'Patna, Bihar',
+      );
+    }
+    if (lower.contains('delhi')) {
+      return const GeoPlaceMatch(
+        latitude: 28.6507,
+        longitude: 77.2334,
+        displayName: 'Old Delhi, Delhi',
+      );
+    }
+    return null;
   }
 
   @override
@@ -792,100 +867,74 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
-  Future<AiQueryResult> askAssistant({
-    required String query,
-    required double latitude,
-    required double longitude,
-  }) async {
-    final trimmed = query.trim();
-    final lower = trimmed.toLowerCase();
-    final forbidden = RegExp(
-      r'(change.*(timing|jamaat|adhan)|verify\s+(masjid|mosque|org)|grant\s+admin|publish\s+announcement)',
-      caseSensitive: false,
-    );
-    if (forbidden.hasMatch(lower)) {
-      return const AiQueryResult(
-        intent: 'BLOCKED_WRITE_ATTEMPT',
-        safeReadOnly: false,
-        answer:
-            'Security policy: AI Assistant is read-only and cannot modify prayer timings, verification status, or permissions.',
-      );
+  Future<List<Hadith>> getHadiths({String? bookName}) async {
+    if (bookName == null || bookName.isEmpty || bookName == 'All') {
+      return List.unmodifiable(_hadiths);
     }
+    return _hadiths.where((h) => h.bookName == bookName).toList();
+  }
 
-    if (lower.contains('next jamaat') || lower.contains('next prayer')) {
-      final uid = _currentUser?.uid ?? 'u_namazi';
-      final active = await getActivePrayerSettings(uid);
-      final m = active.activeMasjidId != null
-          ? _masjids[active.activeMasjidId]
-          : null;
-      if (m != null && m.timings != null) {
-        final next = TimeUtils.computeNextJamaat(m.timings!);
-        return AiQueryResult(
-          intent: 'NEXT_JAMAAT',
-          safeReadOnly: true,
-          answer:
-              'Next Jamaat at ${m.name} is ${next.prayerName} at ${TimeUtils.formatTime(next.jamaat24h, use24Hour: false)} (in ${TimeUtils.formatCountdown(next.timeRemaining)}).',
-        );
+  @override
+  Future<Hadith?> getHomeHadith() async {
+    final featured = _hadiths.where((h) => h.showOnHome).firstOrNull;
+    return featured ?? _hadiths.firstOrNull;
+  }
+
+  @override
+  Future<Hadith> upsertHadith(Hadith hadith) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add or edit Hadiths.');
+    }
+    if (hadith.showOnHome) {
+      for (var i = 0; i < _hadiths.length; i++) {
+        _hadiths[i] = _hadiths[i].copyWith(showOnHome: false);
       }
-      return const AiQueryResult(
-        intent: 'NEXT_JAMAAT',
-        safeReadOnly: true,
-        answer: 'No active prayer mosque selected yet. Open My Masjids to select one.',
-      );
     }
-
-    if (lower.contains('active')) {
-      final uid = _currentUser?.uid ?? 'u_namazi';
-      final active = await getActivePrayerSettings(uid);
-      final m = active.activeMasjidId != null
-          ? _masjids[active.activeMasjidId]
-          : null;
-      return AiQueryResult(
-        intent: 'ACTIVE_MOSQUE',
-        safeReadOnly: true,
-        answer: m == null
-            ? 'You do not have an active prayer alert mosque right now.'
-            : 'Your active prayer alert mosque is ${m.name} (${m.address}).',
-      );
+    final idx = _hadiths.indexWhere((h) => h.hadithId == hadith.hadithId);
+    if (idx >= 0) {
+      _hadiths[idx] = hadith;
+    } else {
+      _hadiths.insert(0, hadith);
     }
+    return hadith;
+  }
 
-    if (lower.contains('followed') || lower.contains('my masjid')) {
-      final uid = _currentUser?.uid ?? 'u_namazi';
-      final followed = await getFollowedMasjids(uid);
-      return AiQueryResult(
-        intent: 'MY_FOLLOWED',
-        safeReadOnly: true,
-        answer: followed.isEmpty
-            ? 'You are not following any mosques yet.'
-            : 'You follow ${followed.length} mosques: ${followed.map((m) => m.name).join(', ')}.',
-      );
+  @override
+  Future<void> setHomeHadith(String hadithId) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can feature Home Hadith.');
     }
+    for (var i = 0; i < _hadiths.length; i++) {
+      _hadiths[i] =
+          _hadiths[i].copyWith(showOnHome: _hadiths[i].hadithId == hadithId);
+    }
+  }
 
-    final cleanQuery = lower.contains('nearby') || lower.contains('nearest')
-        ? ''
-        : trimmed
-            .replaceAll(RegExp(r'^(find|search|show)\s+', caseSensitive: false), '')
-            .trim();
-    final discovery = await searchMasjids(
-      query: cleanQuery,
-      latitude: latitude,
-      longitude: longitude,
-    );
-    final matches = lower.contains('nearest verified')
-        ? discovery.items.where((i) => i.isVerified).take(1).toList()
-        : discovery.items.take(5).toList();
-    return AiQueryResult(
-      intent: lower.contains('nearest verified')
-          ? 'NEAREST_VERIFIED'
-          : lower.contains('nearby')
-              ? 'FIND_NEARBY'
-              : 'SEARCH_BY_NAME',
-      extractedQuery: cleanQuery,
-      safeReadOnly: true,
-      answer: matches.isEmpty
-          ? 'No matching mosques found near your location.'
-          : 'Found ${matches.length} mosque(s), nearest is ${matches.first.name} (${GeoUtils.formatDistance(matches.first.distanceMeters)}).',
-      matchingMosques: matches,
-    );
+  @override
+  Future<void> deleteHadith(String hadithId) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete Hadiths.');
+    }
+    _hadiths.removeWhere((h) => h.hadithId == hadithId);
+  }
+
+  @override
+  Future<List<QuranBookmark>> getQuranBookmarks(String uid) async {
+    return List.unmodifiable(_quranBookmarks[uid] ?? const []);
+  }
+
+  @override
+  Future<QuranBookmark> addQuranBookmark(QuranBookmark bookmark) async {
+    final list = _quranBookmarks.putIfAbsent(bookmark.uid, () => []);
+    list.removeWhere((b) => b.mushafPage == bookmark.mushafPage);
+    list.insert(0, bookmark);
+    return bookmark;
+  }
+
+  @override
+  Future<void> deleteQuranBookmark(String bookmarkId) async {
+    for (final list in _quranBookmarks.values) {
+      list.removeWhere((b) => b.bookmarkId == bookmarkId);
+    }
   }
 }

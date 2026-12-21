@@ -6,9 +6,11 @@ import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
+import '../follow/my_masjids_screen.dart';
 import '../masjid/create_masjid_screen.dart';
 import '../masjid/mosque_admin_dashboard.dart';
 import '../organizations/organization_admin_dashboard.dart';
+import '../quran/quran_hub_screen.dart';
 import '../super_admin/super_admin_dashboard.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -195,6 +197,53 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
                 ],
+                Text(
+                  'Quick Shortcuts',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.mosque_rounded,
+                            color: AppColors.primarySage),
+                        title: const Text('My Masjids & Prayer Alarms'),
+                        subtitle: const Text(
+                            'Follow multiple masjids • 1 active alert mosque',
+                            style: TextStyle(fontSize: 12)),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const MyMasjidsScreen()),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.bookmarks_outlined,
+                            color: AppColors.primarySage),
+                        title: const Text('Quran & Saved Bookmarks'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const QuranHubScreen()),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.add_business_outlined,
+                            color: AppColors.primarySage),
+                        title: Text(l10n.t('createMasjid')),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) => const CreateMasjidScreen()),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
                 Text(
                   'Account Settings',
                   style: Theme.of(context).textTheme.titleMedium,

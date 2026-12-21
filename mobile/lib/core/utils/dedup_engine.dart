@@ -4,10 +4,12 @@ import 'geo_utils.dart';
 class DedupOutput {
   final List<DiscoveryMosqueItem> items;
   final List<DuplicateCandidateItem> uncertainCandidates;
+  final List<String> suggestions;
 
   const DedupOutput({
     required this.items,
     required this.uncertainCandidates,
+    this.suggestions = const [],
   });
 }
 
@@ -51,6 +53,64 @@ class DedupEngine {
     final inter = setA.intersection(setB).length;
     final union = setA.union(setB).length;
     return union == 0 ? 0.0 : inter / union;
+  }
+
+  /// Standard Damerau-free Levenshtein edit distance for spelling-mistake tolerance.
+  static int levenshtein(String s, String t) {
+    if (s == t) return 0;
+    if (s.isEmpty) return t.length;
+    if (t.isEmpty) return s.length;
+
+    var prev = List<int>.generate(t.length + 1, (i) => i);
+    var curr = List<int>.filled(t.length + 1, 0);
+
+    for (var i = 0; i < s.length; i++) {
+      curr[0] = i + 1;
+      for (var j = 0; j < t.length; j++) {
+        final cost = s[i] == t[j] ? 0 : 1;
+        final del = prev[j + 1] + 1;
+        final ins = curr[j] + 1;
+        final sub = prev[j] + cost;
+        curr[j + 1] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+      }
+      final tmp = prev;
+      prev = curr;
+      curr = tmp;
+    }
+    return prev[t.length];
+  }
+
+  /// Fuzzy score [0..1] catching vowel omissions & typos such as "lal msjid" -> "Lal Masjid".
+  static double fuzzySearchScore(String query, String candidate) {
+    final q = normalize(query);
+    final c = normalize(candidate);
+    if (q.isEmpty) return 1.0;
+    if (c.isEmpty) return 0.0;
+    if (c.contains(q)) return 1.0;
+
+    final qTokens = q.split(' ').where((w) => w.isNotEmpty).toList();
+    final cTokens = c.split(' ').where((w) => w.isNotEmpty).toList();
+
+    var matchedScore = 0.0;
+    for (final qt in qTokens) {
+      var bestToken = 0.0;
+      for (final ct in cTokens) {
+        if (ct.startsWith(qt) || ct.contains(qt)) {
+          bestToken = 1.0;
+          break;
+        }
+        final maxLen = qt.length > ct.length ? qt.length : ct.length;
+        if (maxLen > 0) {
+          final sim = 1.0 - (levenshtein(qt, ct) / maxLen);
+          if (sim > bestToken) bestToken = sim;
+        }
+      }
+      matchedScore += bestToken;
+    }
+    final avgTokenScore = qTokens.isEmpty ? 0.0 : matchedScore / qTokens.length;
+    final wholeLen = q.length > c.length ? q.length : c.length;
+    final wholeSim = wholeLen == 0 ? 0.0 : 1.0 - (levenshtein(q, c) / wholeLen);
+    return avgTokenScore > wholeSim ? avgTokenScore : wholeSim;
   }
 
   static DedupOutput mergeAndDeduplicate({

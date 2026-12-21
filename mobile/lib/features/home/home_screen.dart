@@ -1,134 +1,317 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../app/l10n/app_localizations.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/utils/time_utils.dart';
 import '../../core/widgets/mosque_artwork.dart';
+import '../discovery/explore_screen.dart';
+import '../follow/my_masjids_screen.dart';
+import '../hadith/hadith_books_screen.dart';
+import '../masjid/create_masjid_screen.dart';
+import '../masjid/mosque_admin_dashboard.dart';
 import '../masjid/prayer_times_screen.dart';
+import '../quran/quran_hub_screen.dart';
+import '../super_admin/super_admin_dashboard.dart';
+import '../tools/hijri_calendar_screen.dart';
+import '../tools/names_of_allah_screen.dart';
+import '../tools/qibla_screen.dart';
+import '../tools/tasbih_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
-  final VoidCallback onOpenExplore;
-  final VoidCallback onOpenMyMasjids;
   final VoidCallback onOpenCommunity;
   final VoidCallback onOpenProfile;
-  final VoidCallback onOpenAiAssistant;
+  final VoidCallback onOpenSettings;
 
   const HomeScreen({
     super.key,
-    required this.onOpenExplore,
-    required this.onOpenMyMasjids,
     required this.onOpenCommunity,
     required this.onOpenProfile,
-    required this.onOpenAiAssistant,
+    required this.onOpenSettings,
   });
+
+  static const PrayerTimings _fallbackTimings = PrayerTimings(
+    masjidId: 'default_ref',
+    fajrAdhan: '04:45',
+    fajrJamaat: '05:06',
+    dhuhrAdhan: '12:15',
+    dhuhrJamaat: '12:45',
+    asrAdhan: '16:15',
+    asrJamaat: '16:45',
+    maghribAdhan: '18:10',
+    maghribJamaat: '18:15',
+    ishaAdhan: '19:45',
+    ishaJamaat: '20:15',
+    jumuahAdhan: '12:30',
+    jumuahJamaat: '13:15',
+  );
+
+  void _showCityPicker(BuildContext context, WidgetRef ref) {
+    final cities = [
+      ('Darbhanga', 26.1542, 85.8918),
+      ('Patna', 25.6110, 85.1570),
+      ('New Delhi', 28.6507, 77.2334),
+      ('Mumbai', 19.0760, 72.8777),
+      ('Lucknow', 26.8467, 80.9462),
+      ('Hyderabad', 17.3850, 78.4867),
+      ('Kolkata', 22.5726, 88.3639),
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Select City or GPS',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.my_location_rounded,
+                    color: AppColors.primarySage),
+                title: const Text('Use Live GPS Location'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final ok = await ref
+                      .read(appSessionProvider.notifier)
+                      .requestDeviceLocation();
+                  if (ok && context.mounted) {
+                    await ref
+                        .read(appSessionProvider.notifier)
+                        .setCityLocation(
+                          'Near Me',
+                          ref.read(appSessionProvider).latitude,
+                          ref.read(appSessionProvider).longitude,
+                        );
+                  }
+                },
+              ),
+              const Divider(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final c in cities)
+                      ListTile(
+                        leading: const Icon(Icons.location_city_rounded),
+                        title: Text(c.$1),
+                        onTap: () async {
+                          Navigator.pop(ctx);
+                          await ref
+                              .read(appSessionProvider.notifier)
+                              .setCityLocation(c.$1, c.$2, c.$3);
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(appSessionProvider);
-    final l10n = AppLocalizations.of(context);
-    final repo = ref.watch(repositoryProvider);
+    final homeHadithAsync = ref.watch(homeHadithProvider);
     final activeMasjid = session.activeMasjid;
-    final timings = activeMasjid?.timings;
+    final timings = activeMasjid?.timings ?? _fallbackTimings;
+    final next = TimeUtils.computeNextJamaat(timings);
+    final lang = session.locale.languageCode;
+
+    final gridItems = [
+      (
+        icon: Icons.location_on_rounded,
+        label: 'Near Me',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const ExploreScreen(initialMapMode: false),
+              ),
+            ),
+      ),
+      (
+        icon: Icons.map_rounded,
+        label: 'Masjid Map',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const ExploreScreen(initialMapMode: true),
+              ),
+            ),
+      ),
+      (
+        icon: Icons.explore_rounded,
+        label: 'Qibla',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const QiblaScreen()),
+            ),
+      ),
+      (
+        icon: Icons.grain_rounded,
+        label: 'Tasbih',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const TasbihScreen()),
+            ),
+      ),
+      (
+        icon: Icons.calendar_month_rounded,
+        label: 'Hijri Calendar',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const HijriCalendarScreen()),
+            ),
+      ),
+      (
+        icon: Icons.add_home_work_rounded,
+        label: 'Add Masjid',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CreateMasjidScreen()),
+            ),
+      ),
+      (
+        icon: Icons.menu_book_rounded,
+        label: 'Quran',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const QuranHubScreen()),
+            ),
+      ),
+      (
+        icon: Icons.auto_stories_rounded,
+        label: 'Hadith Book',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const HadithBooksScreen()),
+            ),
+      ),
+      (
+        icon: Icons.stars_rounded,
+        label: '99 Names of Allah',
+        onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const NamesOfAllahScreen()),
+            ),
+      ),
+    ];
 
     return Scaffold(
+      backgroundColor: AppColors.canvas,
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
-          MosqueSkylineHeader(
-            height: 258,
+          EmeraldMosqueHeader(
+            minHeight: 162,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 10, 12, 18),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      IconButton.filledTonal(
-                        tooltip: l10n.t('askAi'),
-                        onPressed: onOpenAiAssistant,
-                        icon: const Icon(
-                          Icons.auto_awesome_outlined,
-                          color: AppColors.primarySage,
+                      InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => _showCityPicker(context, ref),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.location_on_rounded,
+                                  color: Colors.white, size: 16),
+                              const SizedBox(width: 5),
+                              Text(
+                                session.cityName,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              const Icon(Icons.keyboard_arrow_down_rounded,
+                                  color: Colors.white, size: 18),
+                            ],
+                          ),
                         ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Settings',
+                        onPressed: onOpenSettings,
+                        icon: const Icon(Icons.settings_outlined,
+                            color: Colors.white),
                       ),
                     ],
                   ),
-                  const Icon(
-                    Icons.mosque_rounded,
-                    size: 40,
-                    color: AppColors.primarySage,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    l10n.t('appTitle'),
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontSize: 22,
-                        ),
-                  ),
-                  const SizedBox(height: 2),
-                  const Text(
-                    'Find • Verify • Connect',
-                    style: TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primarySage,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Text(
-                      'Verified Jamaat timings, nearby mosque discovery, and peaceful community updates.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   InkWell(
-                    onTap: onOpenExplore,
-                    borderRadius: BorderRadius.circular(24),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 13,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => activeMasjid != null
+                            ? PrayerTimesScreen(masjid: activeMasjid)
+                            : const MyMasjidsScreen(),
                       ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: AppColors.softBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.search_rounded,
-                            color: AppColors.textSecondary,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              l10n.t('searchHint'),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              next.prayerName,
                               style: const TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 14,
+                                color: Colors.white70,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
+                            const SizedBox(width: 6),
+                            const Icon(Icons.nightlight_round,
+                                color: Colors.white70, size: 16),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          TimeUtils.formatTime(
+                            next.jamaat24h,
+                            use24Hour: session.use24Hour,
                           ),
-                        ],
-                      ),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 34,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Next prayer in ${TimeUtils.formatCountdown(next.timeRemaining)} • ${activeMasjid?.name ?? 'Local Schedule'}',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -136,312 +319,288 @@ class HomeScreen extends ConsumerWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 26),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 4-shortcut grid matching Image 1
-                Row(
-                  children: [
-                    _ShortcutTile(
-                      icon: Icons.location_on_outlined,
-                      label: 'Nearby\nMosques',
-                      onTap: onOpenExplore,
-                    ),
-                    const SizedBox(width: 10),
-                    _ShortcutTile(
-                      icon: Icons.mosque_outlined,
-                      label: 'My\nMasjids',
-                      onTap: onOpenMyMasjids,
-                    ),
-                    const SizedBox(width: 10),
-                    _ShortcutTile(
-                      icon: Icons.groups_outlined,
-                      label: 'Community',
-                      onTap: onOpenCommunity,
-                    ),
-                    const SizedBox(width: 10),
-                    _ShortcutTile(
-                      icon: Icons.person_outline,
-                      label: 'Profile',
-                      onTap: onOpenProfile,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                // Upcoming Prayer Card (tapping opens full Prayer Times screen)
-                _UpcomingPrayerSummaryCard(
-                  activeMasjid: activeMasjid,
-                  timings: timings,
-                  use24Hour: session.use24Hour,
-                  onTap: activeMasjid == null
-                      ? onOpenMyMasjids
-                      : () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  PrayerTimesScreen(masjid: activeMasjid),
-                            ),
-                          ),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Quick Access',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    TextButton(
-                      onPressed: onOpenCommunity,
-                      child: const Text('See All ->'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                FutureBuilder<List<Announcement>>(
-                  future: repo.getAnnouncementsFeed(),
-                  builder: (context, snap) {
-                    final list =
-                        (snap.data ?? const <Announcement>[]).take(2).toList();
-                    if (snap.connectionState == ConnectionState.waiting) {
-                      return const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: CircularProgressIndicator(),
+                // Admin-controlled Hadith / Dua Front Page Card
+                homeHadithAsync.when(
+                  data: (hadith) {
+                    final arabic = hadith?.arabicText ?? 'رَبِّ زِدْنِي عِلْمًا';
+                    final translation = hadith == null
+                        ? 'My Lord, increase me in knowledge.'
+                        : (lang == 'ur' && hadith.urduText.isNotEmpty
+                            ? hadith.urduText
+                            : lang == 'hi' && hadith.hindiText.isNotEmpty
+                                ? hadith.hindiText
+                                : hadith.englishText);
+                    final refLabel =
+                        hadith?.referenceCode ?? 'Dua of the Day • Quran 20:114';
+
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const HadithBooksScreen()),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.softMintTint,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppColors.softBorder),
                         ),
-                      );
-                    }
-                    if (list.isEmpty) {
-                      return const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text('No recent notices.'),
-                        ),
-                      );
-                    }
-                    return Row(
-                      children: [
-                        for (var i = 0; i < list.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 10),
-                          Expanded(
-                            child: Card(
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(18),
-                                onTap: onOpenCommunity,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surface,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border:
+                                        Border.all(color: AppColors.softBorder),
+                                  ),
                                   child: Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.softContainer,
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Icon(
-                                          i == 0
-                                              ? Icons.calendar_today_outlined
-                                              : Icons.groups_outlined,
-                                          size: 20,
-                                          color: AppColors.primarySage,
-                                        ),
+                                      const Icon(
+                                        Icons.auto_stories_rounded,
+                                        size: 14,
+                                        color: AppColors.primarySage,
                                       ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          list[i].title,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13,
-                                          ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        hadith != null
+                                            ? 'Hadith of the Day'
+                                            : 'Dua of the Day',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primaryDeep,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
+                                const Spacer(),
+                                Text(
+                                  refLabel,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primarySage,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              arabic,
+                              textAlign: TextAlign.center,
+                              textDirection: TextDirection.rtl,
+                              style: const TextStyle(
+                                fontSize: 21,
+                                height: 1.55,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryDeep,
                               ),
                             ),
-                          ),
-                        ],
-                      ],
+                            const SizedBox(height: 8),
+                            Text(
+                              translation,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            if (hadith != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                '— ${hadith.narrator}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                  loading: () => const SizedBox(
+                    height: 110,
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                  error: (_, __) => const SizedBox.shrink(),
+                ),
+                const SizedBox(height: 16),
+
+                // 3x3 Feature Icon Grid matching approved UI Sheet
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: gridItems.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: 0.98,
+                  ),
+                  itemBuilder: (_, idx) {
+                    final item = gridItems[idx];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: item.onTap,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: AppColors.softBorder),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: AppColors.softMintTint,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Icon(
+                                item.icon,
+                                color: AppColors.primarySage,
+                                size: 24,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              item.label,
+                              maxLines: 2,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     );
                   },
                 ),
+                const SizedBox(height: 16),
+
+                // Active Prayer Mosque & Followed Masjids quick strip
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.softBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(
+                        backgroundColor: AppColors.softContainer,
+                        child: Icon(
+                          Icons.notifications_active_rounded,
+                          color: AppColors.primarySage,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              activeMasjid?.name ?? 'Select Active Prayer Mosque',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            ),
+                            Text(
+                              activeMasjid != null &&
+                                      session.activePrayerSettings.alertsEnabled
+                                  ? 'Alerts active • ${session.followedMasjids.length} followed'
+                                  : 'Follow multiple masjids • 1 active alert rule',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton.tonal(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const MyMasjidsScreen(),
+                          ),
+                        ),
+                        child: const Text('My Masjids'),
+                      ),
+                    ],
+                  ),
+                ),
+                if (session.user?.role == UserRole.mosqueAdmin ||
+                    session.user?.role == UserRole.superAdmin) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const MosqueAdminDashboard(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.tune_rounded, size: 18),
+                          label: const Text('Mosque Studio'),
+                        ),
+                      ),
+                      if (session.user?.role == UserRole.superAdmin) ...[
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SuperAdminDashboard(),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.admin_panel_settings_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Admin Console'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ShortcutTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _ShortcutTile({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Card(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: AppColors.softContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, color: AppColors.primarySage, size: 22),
-                ),
-                const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _UpcomingPrayerSummaryCard extends StatelessWidget {
-  final Masjid? activeMasjid;
-  final PrayerTimings? timings;
-  final bool use24Hour;
-  final VoidCallback onTap;
-
-  const _UpcomingPrayerSummaryCard({
-    required this.activeMasjid,
-    required this.timings,
-    required this.use24Hour,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (activeMasjid == null || timings == null) {
-      return Card(
-        child: ListTile(
-          onTap: onTap,
-          leading: const CircleAvatar(
-            backgroundColor: AppColors.softContainer,
-            child: Icon(Icons.mosque, color: AppColors.primarySage),
-          ),
-          title: const Text(
-            'Select Your Prayer Mosque',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          subtitle: const Text('Tap to choose a verified mosque'),
-          trailing: const Icon(Icons.chevron_right),
-        ),
-      );
-    }
-
-    final next = TimeUtils.computeNextJamaat(timings!);
-    final rows = timings!.rows;
-    final nextIdx = rows.indexWhere((r) => r.key == next.prayerKey);
-    final following = rows[(nextIdx + 1) % rows.length];
-
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: AppColors.softContainer,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.wb_twilight_rounded,
-                  color: AppColors.primarySage,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Upcoming Prayer • ${activeMasjid!.name}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${next.prayerName}  ${TimeUtils.formatTime(next.jamaat24h, use24Hour: use24Hour)}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    'Next: ${following.label}',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  Text(
-                    TimeUtils.formatTime(following.jamaat, use24Hour: use24Hour),
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primarySage,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_right, color: AppColors.textSecondary),
-            ],
-          ),
-        ),
       ),
     );
   }

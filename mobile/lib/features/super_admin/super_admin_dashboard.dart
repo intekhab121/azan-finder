@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../hadith/hadith_books_screen.dart';
 
 class SuperAdminDashboard extends ConsumerStatefulWidget {
   const SuperAdminDashboard({super.key});
@@ -50,6 +51,30 @@ class _SuperAdminDashboardState extends ConsumerState<SuperAdminDashboard> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              Card(
+                color: AppColors.softMintTint,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppColors.primarySage,
+                    child: Icon(Icons.auto_stories_rounded,
+                        color: Colors.white),
+                  ),
+                  title: const Text(
+                    'Manage Hadith Book & Home Front Page',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: const Text(
+                    'Add Hadiths and choose which Hadith appears on Home.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const HadithBooksScreen()),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               _sectionTitle('Pending Mosque Verifications (${pendingMasjids.length})'),
               if (pendingMasjids.isEmpty)
                 const Card(

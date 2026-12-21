@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import '../../app/l10n/app_localizations.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
+import '../masjid/mosque_admin_dashboard.dart';
+import '../organizations/organization_admin_dashboard.dart';
 
 class CommunityScreen extends ConsumerStatefulWidget {
   const CommunityScreen({super.key});
@@ -16,49 +18,105 @@ class CommunityScreen extends ConsumerStatefulWidget {
 
 class _CommunityScreenState extends ConsumerState<CommunityScreen> {
   String _tab = 'all'; // 'all' | 'masjids' | 'foundations'
+  final _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final repo = ref.watch(repositoryProvider);
     final session = ref.watch(appSessionProvider);
     final uid = session.user?.uid ?? '';
+    final canCompose = session.user != null &&
+        session.user!.role != UserRole.user;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            const Icon(Icons.mosque_rounded, color: AppColors.primarySage),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l10n.t('navCommunity')),
-                const Text(
-                  'Stay informed, stay connected',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          if (_tab == 'foundations' && session.user != null)
-            TextButton.icon(
-              onPressed: () => _showRegisterOrgDialog(context),
-              icon: const Icon(Icons.add),
-              label: const Text('Register'),
-            ),
-        ],
-      ),
+      backgroundColor: AppColors.canvas,
+      floatingActionButton: canCompose
+          ? FloatingActionButton(
+              tooltip: 'Publish Official Notice',
+              backgroundColor: AppColors.primarySage,
+              foregroundColor: Colors.white,
+              onPressed: () {
+                final target = session.user?.role == UserRole.organizationAdmin
+                    ? const OrganizationAdminDashboard()
+                    : const MosqueAdminDashboard();
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => target),
+                );
+              },
+              child: const Icon(Icons.edit_rounded),
+            )
+          : null,
       body: Column(
         children: [
+          EmeraldMosqueHeader(
+            minHeight: 136,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.mosque_rounded, color: Colors.white),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Azan Finder',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'Community & Foundations',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_tab == 'foundations' && session.user != null)
+                        TextButton.icon(
+                          onPressed: () => _showRegisterOrgDialog(context),
+                          icon: const Icon(Icons.add, color: Colors.white),
+                          label: const Text(
+                            'Register',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _searchCtrl,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      hintText: 'Search in community...',
+                      prefixIcon: Icon(Icons.search_rounded),
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Row(
               children: [
                 _FilterPill(
@@ -95,7 +153,16 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                       if (snap.connectionState == ConnectionState.waiting) {
                         return const Center(child: CircularProgressIndicator());
                       }
-                      final posts = snap.data ?? const [];
+                      final query = _searchCtrl.text.trim().toLowerCase();
+                      final rawPosts = snap.data ?? const [];
+                      final posts = query.isEmpty
+                          ? rawPosts
+                          : rawPosts
+                              .where((p) =>
+                                  p.title.toLowerCase().contains(query) ||
+                                  p.description.toLowerCase().contains(query) ||
+                                  p.sourceName.toLowerCase().contains(query))
+                              .toList();
                       return ListView(
                         padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
                         children: [

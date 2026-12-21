@@ -1,4 +1,4 @@
--- Seed verified Indian mosques, prayer timetables, organizations, and official announcements
+-- Seed verified Indian mosques, prayer timetables, and organizations (demo announcements removed per user request)
 insert into public.masjids (
   masjid_id, name, name_normalized, local_name, address, state, district, city, locality,
   latitude, longitude, geohash, timezone, verification_status, google_place_id, contact_name, contact_phone, follower_count
@@ -32,11 +32,3 @@ insert into public.organizations (
   ('org_imarat', 'Imarat-e-Sharia', 'religious_org', 'Community welfare, educational guidance, and religious outreach institution.', 'Phulwari Sharif, Patna', 'Patna', 'Bihar', 'info@imarat.org', '+916122555000', 'verified', 1420),
   ('org_alnoor', 'Al-Noor Educational Trust', 'educational', 'Empowering youth through primary education, scholarships, and community learning.', 'Okhla, New Delhi', 'New Delhi', 'Delhi', 'contact@alnoortrust.org', '+911122003344', 'verified', 520)
 on conflict (organization_id) do nothing;
-
-insert into public.announcements (
-  announcement_id, source_type, source_id, source_name, category, title, description, is_important_push, status
-) values
-  ('ann_seed_1', 'masjid', 'm_lal_1', 'Lal Masjid', 'jumuah', 'Jumu''ah Khutbah Schedule', 'First Jama''at at 1:15 PM. Please arrive 15 minutes early for Sunnah and peaceful seating.', true, 'active'),
-  ('ann_seed_2', 'organization', 'org_imarat', 'Imarat-e-Sharia', 'ramadan', 'Hilal & Ramadan Preparation Notice', 'Official verified announcement regarding moon-sighting coordination and community timetable guidelines.', true, 'active'),
-  ('ann_seed_3', 'organization', 'org_alnoor', 'Al-Noor Educational Trust', 'educational', 'Weekend Youth Seerah Workshop', 'Open educational session this Sunday at 10:00 AM for students and families.', false, 'active')
-on conflict (announcement_id) do nothing;

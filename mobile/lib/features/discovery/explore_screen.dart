@@ -2,9 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import '../../app/l10n/app_localizations.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
@@ -16,7 +14,9 @@ import '../masjid/create_masjid_screen.dart';
 import '../masjid/masjid_detail_screen.dart';
 
 class ExploreScreen extends ConsumerStatefulWidget {
-  const ExploreScreen({super.key});
+  final bool initialMapMode;
+
+  const ExploreScreen({super.key, this.initialMapMode = false});
 
   @override
   ConsumerState<ExploreScreen> createState() => _ExploreScreenState();
@@ -24,18 +24,22 @@ class ExploreScreen extends ConsumerStatefulWidget {
 
 class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   final _searchCtrl = TextEditingController();
+  final _mapController = MapController();
   Timer? _debounce;
-  bool _mapMode = false;
+  late bool _mapMode;
   bool _verifiedOnly = false;
+  double? _radiusMeters = 5000;
   bool _loading = true;
-  String _cityLabel = 'Patna';
   String? _error;
+  String? _searchedAreaLabel;
   List<DiscoveryMosqueItem> _results = const [];
+  List<String> _suggestions = const [];
   DiscoveryMosqueItem? _selectedMapItem;
 
   @override
   void initState() {
     super.initState();
+    _mapMode = widget.initialMapMode;
     WidgetsBinding.instance.addPostFrameCallback((_) => _runSearch());
   }
 
@@ -46,298 +50,371 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     super.dispose();
   }
 
-  Future<void> _requestGpsOrPickCity() async {
-    try {
-      var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
-        perm = await Geolocator.requestPermission();
+  Future<void> _searchByAreaOrQuery() async {
+    final q = _searchCtrl.text.trim();
+    if (q.length >= 3) {
+      final place =
+          await ref.read(repositoryProvider).geocodePlaceQuery(q);
+      if (place != null && mounted) {
+        await ref
+            .read(appSessionProvider.notifier)
+            .setCityLocation(place.displayName, place.latitude, place.longitude);
+        setState(() => _searchedAreaLabel = place.displayName);
+        if (_mapMode) {
+          try {
+            _mapController.move(
+              LatLng(place.latitude, place.longitude),
+              13.5,
+            );
+          } catch (_) {}
+        }
       }
-      if (perm == LocationPermission.denied ||
-          perm == LocationPermission.deniedForever) {
-        if (mounted) _showCityPickerSheet();
-        return;
-      }
-      final pos = await Geolocator.getCurrentPosition();
-      ref
-          .read(appSessionProvider.notifier)
-          .setManualLocation(pos.latitude, pos.longitude, gpsDenied: false);
-      setState(() => _cityLabel = 'Near Me');
-      await _runSearch();
-    } catch (_) {
-      if (mounted) _showCityPickerSheet();
     }
-  }
-
-  void _showCityPickerSheet() {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Select Location',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            ListTile(
-              leading: const Icon(Icons.my_location),
-              title: const Text('Patna, Bihar'),
-              onTap: () {
-                ref
-                    .read(appSessionProvider.notifier)
-                    .setManualLocation(25.6110, 85.1570, gpsDenied: true);
-                setState(() => _cityLabel = 'Patna');
-                Navigator.pop(ctx);
-                _runSearch();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.location_city),
-              title: const Text('Darbhanga, Bihar'),
-              onTap: () {
-                ref
-                    .read(appSessionProvider.notifier)
-                    .setManualLocation(26.1542, 85.8918, gpsDenied: true);
-                setState(() => _cityLabel = 'Darbhanga');
-                Navigator.pop(ctx);
-                _runSearch();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.location_city),
-              title: const Text('New Delhi, Delhi'),
-              onTap: () {
-                ref
-                    .read(appSessionProvider.notifier)
-                    .setManualLocation(28.6507, 77.2334, gpsDenied: true);
-                setState(() => _cityLabel = 'New Delhi');
-                Navigator.pop(ctx);
-                _runSearch();
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+    await _runSearch();
   }
 
   Future<void> _runSearch() async {
+    if (!mounted) return;
+    final session = ref.read(appSessionProvider);
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final session = ref.read(appSessionProvider);
       final out = await ref.read(repositoryProvider).searchMasjids(
-            query: _searchCtrl.text,
+            query: _searchCtrl.text.trim(),
             latitude: session.latitude,
             longitude: session.longitude,
           );
+      if (!mounted) return;
       setState(() {
         _results = out.items;
-        _selectedMapItem = out.items.isNotEmpty ? out.items.first : null;
-        _loading = false;
+        _suggestions = out.suggestions;
+        if (out.items.isNotEmpty) {
+          _selectedMapItem = out.items.first;
+        } else {
+          _selectedMapItem = null;
+        }
       });
     } catch (e) {
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+      if (mounted) {
+        setState(() => _error = e.toString().replaceFirst('Bad state: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final session = ref.watch(appSessionProvider);
-    final visible = _verifiedOnly
-        ? _results.where((i) => i.isVerified).toList()
-        : _results;
+    final timings = session.activeMasjid?.timings;
+    final nextPrayer =
+        timings != null ? TimeUtils.computeNextJamaat(timings) : null;
+
+    var visibleItems = _verifiedOnly
+        ? _results.where((r) => r.isVerified).toList()
+        : _results.toList();
+
+    if (_radiusMeters != null && _searchCtrl.text.trim().isEmpty) {
+      final within = visibleItems
+          .where((r) => r.distanceMeters <= _radiusMeters!)
+          .toList();
+      if (within.isNotEmpty) visibleItems = within;
+    }
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.t('navExplore')),
-        actions: [
-          TextButton.icon(
-            onPressed: _showCityPickerSheet,
-            icon: const Icon(
-              Icons.location_on,
-              size: 16,
-              color: AppColors.primarySage,
-            ),
-            label: Text(
-              '$_cityLabel ▾',
-              style: const TextStyle(
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.w600,
+      backgroundColor: AppColors.canvas,
+      body: Column(
+        children: [
+          EmeraldMosqueHeader(
+            minHeight: 144,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 12, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (Navigator.canPop(context))
+                        IconButton(
+                          icon: const Icon(Icons.arrow_back_rounded,
+                              color: Colors.white),
+                          onPressed: () => Navigator.pop(context),
+                        )
+                      else
+                        const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _searchedAreaLabel ?? session.cityName,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Use GPS Location',
+                        onPressed: () async {
+                          final ok = await ref
+                              .read(appSessionProvider.notifier)
+                              .requestDeviceLocation();
+                          if (ok) {
+                            setState(() => _searchedAreaLabel = 'Near Me');
+                            await _runSearch();
+                          }
+                        },
+                        icon: const Icon(Icons.my_location_rounded,
+                            color: Colors.white),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          nextPrayer != null
+                              ? '${nextPrayer.prayerName}  •  ${TimeUtils.formatTime(nextPrayer.jamaat24h, use24Hour: session.use24Hour)}'
+                              : 'Smart Masjid Discovery',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          nextPrayer != null
+                              ? 'Next prayer in ${TimeUtils.formatCountdown(nextPrayer.timeRemaining)}'
+                              : 'Green = Verified Mosque  •  Red = Unlisted on App',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'Use GPS',
-            icon: const Icon(Icons.my_location_outlined),
-            onPressed: _requestGpsOrPickCity,
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
             child: Column(
               children: [
-                TextField(
-                  controller: _searchCtrl,
-                  onChanged: (_) {
-                    _debounce?.cancel();
-                    _debounce =
-                        Timer(const Duration(milliseconds: 350), _runSearch);
-                  },
-                  decoration: InputDecoration(
-                    hintText: l10n.t('searchHint'),
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              _runSearch();
-                            },
-                          )
-                        : null,
+                // List | Map toggle
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(color: AppColors.softBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _ModeTab(
+                          icon: Icons.list_rounded,
+                          label: 'List',
+                          selected: !_mapMode,
+                          onTap: () => setState(() => _mapMode = false),
+                        ),
+                      ),
+                      Expanded(
+                        child: _ModeTab(
+                          icon: Icons.map_outlined,
+                          label: 'Map',
+                          selected: _mapMode,
+                          onTap: () => setState(() => _mapMode = true),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    _PillButton(
-                      selected: !_mapMode,
-                      icon: Icons.format_list_bulleted,
-                      label: l10n.t('listView'),
-                      onTap: () => setState(() => _mapMode = false),
+                TextField(
+                  controller: _searchCtrl,
+                  onSubmitted: (_) => _searchByAreaOrQuery(),
+                  onChanged: (_) {
+                    _debounce?.cancel();
+                    _debounce =
+                        Timer(const Duration(milliseconds: 280), _runSearch);
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Search masjid name or city / locality...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_searchCtrl.text.isNotEmpty)
+                          IconButton(
+                            icon: const Icon(Icons.clear_rounded),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _searchedAreaLabel = null);
+                              _runSearch();
+                            },
+                          ),
+                        IconButton(
+                          tooltip: 'Search Locality / Area on Map',
+                          icon: const Icon(Icons.travel_explore_rounded,
+                              color: AppColors.primarySage),
+                          onPressed: _searchByAreaOrQuery,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    _PillButton(
-                      selected: _mapMode,
-                      icon: Icons.map_outlined,
-                      label: l10n.t('mapView'),
-                      onTap: () => setState(() => _mapMode = true),
-                    ),
-                    const Spacer(),
-                    FilterChip(
-                      label: Text(l10n.t('verified')),
-                      selected: _verifiedOnly,
-                      selectedColor: AppColors.softContainer,
-                      onSelected: (v) => setState(() => _verifiedOnly = v),
-                    ),
-                  ],
+                  ),
                 ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final opt in [
+                        (label: '2 km', meters: 2000.0),
+                        (label: '5 km', meters: 5000.0),
+                        (label: '10 km', meters: 10000.0),
+                        (label: 'All', meters: null),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(opt.label),
+                            selected: _radiusMeters == opt.meters,
+                            onSelected: (_) =>
+                                setState(() => _radiusMeters = opt.meters),
+                          ),
+                        ),
+                      FilterChip(
+                        avatar: const Icon(Icons.verified_rounded,
+                            size: 16, color: AppColors.verifiedGreen),
+                        label: const Text('Verified'),
+                        selected: _verifiedOnly,
+                        onSelected: (v) => setState(() => _verifiedOnly = v),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_suggestions.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.softMintTint,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.softBorder),
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Did you mean:',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryDeep,
+                          ),
+                        ),
+                        for (final s in _suggestions)
+                          ActionChip(
+                            label: Text(s),
+                            onPressed: () {
+                              _searchCtrl.text = s;
+                              _runSearch();
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+          if (_loading)
+            const LinearProgressIndicator(minHeight: 2),
           if (_error != null)
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(12),
               child: Text(
                 _error!,
                 style: const TextStyle(color: AppColors.unlistedRed),
               ),
             ),
           Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _mapMode
-                    ? _FreeOsmMapView(
-                        userLat: session.latitude,
-                        userLng: session.longitude,
-                        items: visible,
-                        selectedItem: _selectedMapItem,
-                        onSelect: (item) =>
-                            setState(() => _selectedMapItem = item),
-                      )
-                    : _ListDiscoveryView(items: visible),
+            child: _mapMode
+                ? _buildMapView(session, visibleItems)
+                : _buildListView(visibleItems),
           ),
         ],
       ),
     );
   }
-}
 
-class _PillButton extends StatelessWidget {
-  final bool selected;
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _PillButton({
-    required this.selected,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(24),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primarySage : AppColors.surface,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(
-            color: selected ? AppColors.primarySage : AppColors.softBorder,
+  Widget _buildListView(List<DiscoveryMosqueItem> items) {
+    if (!_loading && items.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.mosque_outlined,
+                  size: 46, color: AppColors.secondaryJade),
+              const SizedBox(height: 10),
+              const Text(
+                'No matching mosques found.',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Try tapping the globe icon to locate that neighborhood on the map, or suggest adding a missing masjid.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CreateMasjidScreen()),
+                ),
+                icon: const Icon(Icons.add_location_alt_outlined),
+                label: const Text('Suggest a Mosque'),
+              ),
+            ],
           ),
         ),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: selected ? Colors.white : AppColors.textPrimary,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: selected ? Colors.white : AppColors.textPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      itemCount: items.length,
+      itemBuilder: (_, i) {
+        final item = items[i];
+        return _MosqueResultCard(item: item);
+      },
     );
   }
-}
 
-class _FreeOsmMapView extends StatelessWidget {
-  final double userLat;
-  final double userLng;
-  final List<DiscoveryMosqueItem> items;
-  final DiscoveryMosqueItem? selectedItem;
-  final ValueChanged<DiscoveryMosqueItem> onSelect;
-
-  const _FreeOsmMapView({
-    required this.userLat,
-    required this.userLng,
-    required this.items,
-    required this.selectedItem,
-    required this.onSelect,
-  });
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildMapView(
+    AppSessionState session,
+    List<DiscoveryMosqueItem> items,
+  ) {
+    final center = LatLng(session.latitude, session.longitude);
     return Stack(
       children: [
         FlutterMap(
+          mapController: _mapController,
           options: MapOptions(
-            initialCenter: LatLng(userLat, userLng),
+            initialCenter: center,
             initialZoom: 13.5,
           ),
           children: [
@@ -347,40 +424,72 @@ class _FreeOsmMapView extends StatelessWidget {
             ),
             MarkerLayer(
               markers: [
+                // User Blue Location Dot
                 Marker(
-                  point: LatLng(userLat, userLng),
-                  width: 32,
-                  height: 32,
-                  child: const Icon(
-                    Icons.my_location,
-                    color: AppColors.primaryDeep,
-                    size: 26,
+                  point: center,
+                  width: 34,
+                  height: 34,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.blueAccent.withValues(alpha: 0.25),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Colors.blueAccent,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2.5),
+                      ),
+                    ),
                   ),
                 ),
+                // Green Verified & Red Unlisted Mosque Sign Markers
                 for (final item in items)
                   Marker(
                     point: LatLng(item.latitude, item.longitude),
-                    width: 44,
-                    height: 44,
+                    width: 48,
+                    height: 54,
                     child: GestureDetector(
-                      onTap: () => onSelect(item),
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: item.isVerified
-                              ? AppColors.verifiedGreen
-                              : AppColors.unlistedRed,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                          boxShadow: const [
-                            BoxShadow(blurRadius: 6, color: Colors.black26),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.mosque,
-                          color: Colors.white,
-                          size: 16,
-                        ),
+                      onTap: () => setState(() => _selectedMapItem = item),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: item.isVerified
+                                  ? AppColors.verifiedGreen
+                                  : AppColors.unlistedRed,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 2),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.25),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.mosque_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: item.isVerified
+                                  ? AppColors.verifiedGreen
+                                  : AppColors.unlistedRed,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -388,98 +497,137 @@ class _FreeOsmMapView extends StatelessWidget {
             ),
           ],
         ),
-        if (selectedItem != null)
+        Positioned(
+          top: 10,
+          right: 10,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.94),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.softBorder),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.mosque_rounded,
+                    size: 14, color: AppColors.verifiedGreen),
+                SizedBox(width: 4),
+                Text('Verified', style: TextStyle(fontSize: 11.5)),
+                SizedBox(width: 10),
+                Icon(Icons.mosque_rounded,
+                    size: 14, color: AppColors.unlistedRed),
+                SizedBox(width: 4),
+                Text('Unlisted', style: TextStyle(fontSize: 11.5)),
+              ],
+            ),
+          ),
+        ),
+        if (_selectedMapItem != null)
           Positioned(
             left: 14,
             right: 14,
             bottom: 14,
-            child: _DiscoveryMosqueCard(item: selectedItem!),
+            child: _MosqueResultCard(item: _selectedMapItem!),
           ),
       ],
     );
   }
 }
 
-class _ListDiscoveryView extends ConsumerWidget {
-  final List<DiscoveryMosqueItem> items;
+class _ModeTab extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
-  const _ListDiscoveryView({required this.items});
+  const _ModeTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context);
-
-    if (items.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.mosque_outlined,
-                size: 42,
-                color: AppColors.textSecondary,
-              ),
-              const SizedBox(height: 10),
-              const Text('No mosques found for this search.'),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const CreateMasjidScreen()),
-                ),
-                child: Text(l10n.t('suggestMosque')),
-              ),
-            ],
-          ),
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primarySage : Colors.transparent,
+          borderRadius: BorderRadius.circular(24),
         ),
-      );
-    }
-
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      itemCount: items.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (context, index) =>
-          _DiscoveryMosqueCard(item: items[index]),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: selected ? Colors.white : AppColors.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _DiscoveryMosqueCard extends ConsumerWidget {
+class _MosqueResultCard extends ConsumerWidget {
   final DiscoveryMosqueItem item;
-  const _DiscoveryMosqueCard({required this.item});
+  const _MosqueResultCard({required this.item});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(appSessionProvider);
-    final l10n = AppLocalizations.of(context);
-    final isFollowed = item.canonicalMasjidId != null &&
-        session.followedMasjids
-            .any((m) => m.masjidId == item.canonicalMasjidId);
-    final next = item.masjid?.timings != null
+    final next = item.isVerified && item.masjid?.timings != null
         ? TimeUtils.computeNextJamaat(item.masjid!.timings!)
         : null;
 
     return Card(
+      margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: item.canonicalMasjidId != null
-            ? () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        MasjidDetailScreen(masjidId: item.canonicalMasjidId!),
-                  ),
-                )
-            : null,
+        onTap: () {
+          if (item.isVerified && item.masjid != null) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) =>
+                    MasjidDetailScreen(masjidId: item.masjid!.masjidId),
+              ),
+            );
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => CreateMasjidScreen(
+                  prefillName: item.name,
+                  prefillAddress: item.address,
+                  prefillLat: item.latitude,
+                  prefillLng: item.longitude,
+                  prefillGooglePlaceId: item.googlePlaceId,
+                ),
+              ),
+            );
+          }
+        },
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               MosqueThumbnail(
                 photoUrl: item.masjid?.photoUrl,
-                size: 72,
+                size: 58,
                 isVerified: item.isVerified,
               ),
               const SizedBox(width: 12),
@@ -492,148 +640,51 @@ class _DiscoveryMosqueCard extends ConsumerWidget {
                         Expanded(
                           child: Text(
                             item.name,
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 6),
                         VerificationDotBadge(isVerified: item.isVerified),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       '${GeoUtils.formatDistance(item.distanceMeters)} • ${item.address}',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.textSecondary,
-                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    if (item.isVerified && next != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.softContainer,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${l10n.t('nextJamaat')}: ${next.prayerName} at ${TimeUtils.formatTime(next.jamaat24h, use24Hour: session.use24Hour)}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primarySage,
-                          ),
+                    const SizedBox(height: 4),
+                    if (next != null)
+                      Text(
+                        'Next: ${next.prayerName} ${TimeUtils.formatTime(next.jamaat24h, use24Hour: session.use24Hour)}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primarySage,
                         ),
                       )
                     else
                       const Text(
-                        'Not Listed — official timings unavailable',
+                        'Not listed yet • Tap to suggest or claim',
                         style: TextStyle(
                           fontSize: 12,
                           color: AppColors.unlistedRed,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        if (item.isVerified && item.canonicalMasjidId != null)
-                          Expanded(
-                            child: FilledButton(
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                                minimumSize: const Size(0, 36),
-                              ),
-                              onPressed: () async {
-                                try {
-                                  await ref
-                                      .read(appSessionProvider.notifier)
-                                      .toggleFollowMasjid(
-                                          item.canonicalMasjidId!);
-                                } catch (_) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Sign in from Profile to follow mosques.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                              child: Text(
-                                isFollowed
-                                    ? l10n.t('following')
-                                    : '+ ${l10n.t('follow')}',
-                                style: const TextStyle(fontSize: 12.5),
-                              ),
-                            ),
-                          )
-                        else
-                          Expanded(
-                            child: OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                                minimumSize: const Size(0, 36),
-                              ),
-                              onPressed: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => CreateMasjidScreen(
-                                    prefillName: item.name,
-                                    prefillAddress: item.address,
-                                    prefillLat: item.latitude,
-                                    prefillLng: item.longitude,
-                                    prefillGooglePlaceId: item.googlePlaceId,
-                                  ),
-                                ),
-                              ),
-                              child: Text(
-                                l10n.t('suggestMosque'),
-                                style: const TextStyle(fontSize: 12),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            minimumSize: const Size(0, 36),
-                          ),
-                          onPressed: () => launchDirectionsToCoordinates(
-                            item.latitude,
-                            item.longitude,
-                          ),
-                          icon: const Icon(Icons.near_me_outlined, size: 15),
-                          label: Text(
-                            l10n.t('directions'),
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
                 ),
               ),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.textSecondary),
             ],
           ),
         ),

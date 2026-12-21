@@ -562,3 +562,127 @@ class ReportTicket {
     required this.createdAt,
   });
 }
+
+class Hadith {
+  final String hadithId;
+  final String bookName;
+  final String chapter;
+  final String arabicText;
+  final String englishText;
+  final String urduText;
+  final String hindiText;
+  final String narrator;
+  final String referenceCode;
+  final bool showOnHome;
+  final DateTime? createdAt;
+
+  const Hadith({
+    required this.hadithId,
+    required this.bookName,
+    required this.chapter,
+    required this.arabicText,
+    required this.englishText,
+    this.urduText = '',
+    this.hindiText = '',
+    required this.narrator,
+    required this.referenceCode,
+    this.showOnHome = false,
+    this.createdAt,
+  });
+
+  Hadith copyWith({
+    String? bookName,
+    String? chapter,
+    String? arabicText,
+    String? englishText,
+    String? urduText,
+    String? hindiText,
+    String? narrator,
+    String? referenceCode,
+    bool? showOnHome,
+  }) {
+    return Hadith(
+      hadithId: hadithId,
+      bookName: bookName ?? this.bookName,
+      chapter: chapter ?? this.chapter,
+      arabicText: arabicText ?? this.arabicText,
+      englishText: englishText ?? this.englishText,
+      urduText: urduText ?? this.urduText,
+      hindiText: hindiText ?? this.hindiText,
+      narrator: narrator ?? this.narrator,
+      referenceCode: referenceCode ?? this.referenceCode,
+      showOnHome: showOnHome ?? this.showOnHome,
+      createdAt: createdAt,
+    );
+  }
+
+  factory Hadith.fromMap(Map<String, dynamic> map) {
+    return Hadith(
+      hadithId: (map['hadith_id'] ?? map['hadithId'] ?? '') as String,
+      bookName: (map['book_name'] ?? map['bookName'] ?? 'Sahih Bukhari') as String,
+      chapter: (map['chapter'] ?? '') as String,
+      arabicText: (map['arabic_text'] ?? map['arabicText'] ?? '') as String,
+      englishText: (map['english_text'] ?? map['englishText'] ?? '') as String,
+      urduText: (map['urdu_text'] ?? map['urduText'] ?? '') as String,
+      hindiText: (map['hindi_text'] ?? map['hindiText'] ?? '') as String,
+      narrator: (map['narrator'] ?? '') as String,
+      referenceCode: (map['reference_code'] ?? map['referenceCode'] ?? '') as String,
+      showOnHome: (map['show_on_home'] ?? map['showOnHome']) as bool? ?? false,
+      createdAt: DateTime.tryParse((map['created_at'] ?? '').toString()),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'hadith_id': hadithId,
+        'book_name': bookName,
+        'chapter': chapter,
+        'arabic_text': arabicText,
+        'english_text': englishText,
+        'urdu_text': urduText,
+        'hindi_text': hindiText,
+        'narrator': narrator,
+        'reference_code': referenceCode,
+        'show_on_home': showOnHome,
+      };
+}
+
+class QuranBookmark {
+  final String bookmarkId;
+  final String uid;
+  final int mushafPage;
+  final int surahNumber;
+  final String surahName;
+  final String? note;
+  final DateTime createdAt;
+
+  const QuranBookmark({
+    required this.bookmarkId,
+    required this.uid,
+    required this.mushafPage,
+    required this.surahNumber,
+    required this.surahName,
+    this.note,
+    required this.createdAt,
+  });
+
+  factory QuranBookmark.fromMap(Map<String, dynamic> map) {
+    return QuranBookmark(
+      bookmarkId: (map['bookmark_id'] ?? map['bookmarkId'] ?? '') as String,
+      uid: (map['uid'] ?? '') as String,
+      mushafPage: (map['mushaf_page'] ?? map['mushafPage'] ?? 2) as int,
+      surahNumber: (map['surah_number'] ?? map['surahNumber'] ?? 1) as int,
+      surahName: (map['surah_name'] ?? map['surahName'] ?? 'Al-Fatihah') as String,
+      note: map['note'] as String?,
+      createdAt: DateTime.tryParse((map['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'bookmark_id': bookmarkId,
+        'uid': uid,
+        'mushaf_page': mushafPage,
+        'surah_number': surahNumber,
+        'surah_name': surahName,
+        'note': note,
+      };
+}

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/repositories/local_test_repository.dart';
@@ -31,6 +33,9 @@ final notificationSchedulerProvider =
 class AppSessionState {
   final AppUser? user;
   final bool isGuestBrowsing;
+  final bool hasLoggedInOnce;
+  final bool permissionsPrompted;
+  final String cityName;
   final Locale locale;
   final bool use24Hour;
   final double latitude;
@@ -44,11 +49,14 @@ class AppSessionState {
 
   const AppSessionState({
     this.user,
-    this.isGuestBrowsing = true,
+    this.isGuestBrowsing = false,
+    this.hasLoggedInOnce = false,
+    this.permissionsPrompted = false,
+    this.cityName = 'Darbhanga',
     this.locale = const Locale('en'),
     this.use24Hour = false,
-    this.latitude = 25.6110,
-    this.longitude = 85.1570,
+    this.latitude = 26.1542,
+    this.longitude = 85.8918,
     this.gpsPermissionDenied = false,
     this.isLoading = false,
     this.followedMasjids = const [],
@@ -61,6 +69,9 @@ class AppSessionState {
     AppUser? user,
     bool clearUser = false,
     bool? isGuestBrowsing,
+    bool? hasLoggedInOnce,
+    bool? permissionsPrompted,
+    String? cityName,
     Locale? locale,
     bool? use24Hour,
     double? latitude,
@@ -76,6 +87,9 @@ class AppSessionState {
     return AppSessionState(
       user: clearUser ? null : (user ?? this.user),
       isGuestBrowsing: isGuestBrowsing ?? this.isGuestBrowsing,
+      hasLoggedInOnce: hasLoggedInOnce ?? this.hasLoggedInOnce,
+      permissionsPrompted: permissionsPrompted ?? this.permissionsPrompted,
+      cityName: cityName ?? this.cityName,
       locale: locale ?? this.locale,
       use24Hour: use24Hour ?? this.use24Hour,
       latitude: latitude ?? this.latitude,
@@ -98,7 +112,27 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
 
   AppSessionNotifier(this._repo, this._scheduler)
       : super(const AppSessionState(isLoading: false)) {
-    refresh();
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final loggedOnce = prefs.getBool('has_logged_in_once') ?? false;
+      final permPrompted = prefs.getBool('permissions_prompted') ?? false;
+      final savedCity = prefs.getString('selected_city');
+      final savedLat = prefs.getDouble('selected_lat');
+      final savedLng = prefs.getDouble('selected_lng');
+      state = state.copyWith(
+        hasLoggedInOnce: loggedOnce,
+        permissionsPrompted: permPrompted,
+        cityName: savedCity ?? state.cityName,
+        latitude: savedLat ?? state.latitude,
+        longitude: savedLng ?? state.longitude,
+        isGuestBrowsing: loggedOnce,
+      );
+    } catch (_) {}
+    await refresh();
   }
 
   Future<void> refresh({bool showFullScreenLoader = false}) async {
@@ -265,16 +299,73 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
 
   Future<void> signIn(String email, String password) async {
     await _repo.signInWithEmail(email, password);
+    await markLoggedInOnce();
     await refresh();
   }
 
   Future<void> register(String name, String email, String password) async {
     await _repo.registerWithEmail(name, email, password);
+    await markLoggedInOnce();
     await refresh();
   }
 
   Future<void> resendConfirmationEmail(String email) =>
       _repo.resendConfirmationEmail(email);
+
+  Future<void> markLoggedInOnce() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('has_logged_in_once', true);
+    } catch (_) {}
+    state = state.copyWith(hasLoggedInOnce: true);
+  }
+
+  Future<void> completePermissionsPrompt() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('permissions_prompted', true);
+    } catch (_) {}
+    state = state.copyWith(permissionsPrompted: true);
+  }
+
+  Future<bool> requestDeviceLocation() async {
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.deniedForever ||
+          perm == LocationPermission.denied) {
+        state = state.copyWith(gpsPermissionDenied: true);
+        return false;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+      await setCityLocation(state.cityName, pos.latitude, pos.longitude);
+      state = state.copyWith(gpsPermissionDenied: false);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setCityLocation(String cityName, double lat, double lng) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('selected_city', cityName);
+      await prefs.setDouble('selected_lat', lat);
+      await prefs.setDouble('selected_lng', lng);
+    } catch (_) {}
+    state = state.copyWith(
+      cityName: cityName,
+      latitude: lat,
+      longitude: lng,
+    );
+  }
 
   Future<void> signOut() async {
     await _repo.signOut();
@@ -285,10 +376,14 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
         prayerRemindersEnabled: false,
       ),
     );
-    state = state.copyWith(isGuestBrowsing: true);
+    state = state.copyWith(clearUser: true, isGuestBrowsing: false);
     await refresh();
   }
 }
+
+final homeHadithProvider = FutureProvider<Hadith?>((ref) async {
+  return ref.watch(repositoryProvider).getHomeHadith();
+});
 
 final appSessionProvider =
     StateNotifierProvider<AppSessionNotifier, AppSessionState>((ref) {

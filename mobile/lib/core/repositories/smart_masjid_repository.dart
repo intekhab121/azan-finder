@@ -1,19 +1,15 @@
 import '../models/domain_models.dart';
 import '../utils/dedup_engine.dart';
 
-class AiQueryResult {
-  final String intent;
-  final String? extractedQuery;
-  final bool safeReadOnly;
-  final String answer;
-  final List<DiscoveryMosqueItem> matchingMosques;
+class GeoPlaceMatch {
+  final double latitude;
+  final double longitude;
+  final String displayName;
 
-  const AiQueryResult({
-    required this.intent,
-    this.extractedQuery,
-    required this.safeReadOnly,
-    required this.answer,
-    this.matchingMosques = const [],
+  const GeoPlaceMatch({
+    required this.latitude,
+    required this.longitude,
+    required this.displayName,
   });
 }
 
@@ -39,13 +35,14 @@ abstract class SmartMasjidRepository {
     String? timeFormat,
   });
 
-  // Discovery & Search (Verified + Google Places Dedup)
+  // Discovery & Search (Verified + Map Places Dedup + Fuzzy + Area Geocoding)
   Future<DedupOutput> searchMasjids({
     required String query,
     required double latitude,
     required double longitude,
     bool simulatePlacesUnavailable = false,
   });
+  Future<GeoPlaceMatch?> geocodePlaceQuery(String query);
   Future<Masjid?> getMasjidById(String masjidId);
 
   // Mosque Registration & Admin
@@ -136,10 +133,15 @@ abstract class SmartMasjidRepository {
   Future<void> verifyOrganization(String orgId, VerificationStatus decision);
   Future<void> resolveDuplicate(String candidateId, String resolution);
 
-  // Lightweight Read-Only AI Assistant
-  Future<AiQueryResult> askAssistant({
-    required String query,
-    required double latitude,
-    required double longitude,
-  });
+  // Hadith Book (Admin-only write, Public read, Home featured toggle)
+  Future<List<Hadith>> getHadiths({String? bookName});
+  Future<Hadith?> getHomeHadith();
+  Future<Hadith> upsertHadith(Hadith hadith);
+  Future<void> setHomeHadith(String hadithId);
+  Future<void> deleteHadith(String hadithId);
+
+  // Quran Reading Bookmarks
+  Future<List<QuranBookmark>> getQuranBookmarks(String uid);
+  Future<QuranBookmark> addQuranBookmark(QuranBookmark bookmark);
+  Future<void> deleteQuranBookmark(String bookmarkId);
 }
