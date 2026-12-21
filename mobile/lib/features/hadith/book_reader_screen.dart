@@ -1,0 +1,340 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../app/theme/app_theme.dart';
+import '../../core/models/domain_models.dart';
+
+/// Horizontal left/right swipe PDF book reader powered by native Android PdfRenderer.
+/// Caches downloaded PDFs locally so pages remain readable offline after first load.
+class BookReaderScreen extends StatefulWidget {
+  final HadithBook book;
+
+  const BookReaderScreen({super.key, required this.book});
+
+  @override
+  State<BookReaderScreen> createState() => _BookReaderScreenState();
+}
+
+class _BookReaderScreenState extends State<BookReaderScreen> {
+  static const _pdfChannel = MethodChannel('com.smartmasjid/pdf_renderer');
+
+  late final PageController _pageCtrl;
+  File? _localPdf;
+  int _totalPages = 0;
+  int _currentPage = 1;
+  bool _loadingPdf = true;
+  bool _showOverlay = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _initBook();
+  }
+
+  @override
+  void dispose() {
+    if (_localPdf != null) _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initBook() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedPage = prefs.getInt('book_last_${widget.book.bookId}') ?? 1;
+
+      final dir = await getApplicationDocumentsDirectory();
+      final booksDir = Directory('${dir.path}/hadith_books');
+      if (!await booksDir.exists()) await booksDir.create(recursive: true);
+      final file = File('${booksDir.path}/${widget.book.bookId}.pdf');
+
+      if (!await file.exists() || await file.length() < 1000) {
+        final res = await http
+            .get(Uri.parse(widget.book.pdfUrl))
+            .timeout(const Duration(seconds: 45));
+        if (res.statusCode != 200 || res.bodyBytes.length < 1000) {
+          throw StateError('Unable to download book PDF (${res.statusCode}).');
+        }
+        await file.writeAsBytes(res.bodyBytes, flush: true);
+      }
+
+      int count = widget.book.totalPages;
+      try {
+        final nativeCount = await _pdfChannel.invokeMethod<int>(
+          'getPageCount',
+          {'path': file.path},
+        );
+        if (nativeCount != null && nativeCount > 0) count = nativeCount;
+      } catch (_) {}
+
+      if (count <= 0) count = 1;
+      final start = savedPage.clamp(1, count);
+      _pageCtrl = PageController(initialPage: start - 1);
+
+      if (!mounted) return;
+      setState(() {
+        _localPdf = file;
+        _totalPages = count;
+        _currentPage = start;
+        _loadingPdf = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingPdf = false;
+        _error = e.toString().replaceFirst('Bad state: ', '');
+      });
+    }
+  }
+
+  Future<void> _savePage(int page) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('book_last_${widget.book.bookId}', page);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loadingPdf) {
+      return Scaffold(
+        backgroundColor: AppColors.canvas,
+        appBar: AppBar(title: Text(widget.book.title)),
+        body: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 12),
+              Text('Downloading & preparing book pages...'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_error != null || _localPdf == null) {
+      return Scaffold(
+        backgroundColor: AppColors.canvas,
+        appBar: AppBar(title: Text(widget.book.title)),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline,
+                    size: 46, color: AppColors.unlistedRed),
+                const SizedBox(height: 10),
+                Text(_error ?? 'Could not open PDF.'),
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed: () {
+                    setState(() {
+                      _loadingPdf = true;
+                      _error = null;
+                    });
+                    _initBook();
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFFDFBF5),
+      body: Stack(
+        children: [
+          GestureDetector(
+            onTap: () => setState(() => _showOverlay = !_showOverlay),
+            child: PageView.builder(
+              controller: _pageCtrl,
+              itemCount: _totalPages,
+              onPageChanged: (idx) {
+                final pageNum = idx + 1;
+                setState(() => _currentPage = pageNum);
+                _savePage(pageNum);
+              },
+              itemBuilder: (_, idx) => _RenderedPdfPage(
+                pdfPath: _localPdf!.path,
+                pageIndex: idx,
+              ),
+            ),
+          ),
+          if (_showOverlay)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                padding: EdgeInsets.fromLTRB(
+                  8,
+                  MediaQuery.of(context).padding.top + 6,
+                  12,
+                  10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryDeep.withValues(alpha: 0.94),
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(18),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_rounded,
+                          color: Colors.white),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.book.title,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Text(
+                            'Page $_currentPage of $_totalPages • Swipe left/right',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (_showOverlay && _totalPages > 1)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: MediaQuery.of(context).padding.bottom + 12,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.surface.withValues(alpha: 0.96),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.softBorder),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: _currentPage > 1
+                          ? () => _pageCtrl.previousPage(
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOut,
+                              )
+                          : null,
+                      icon: const Icon(Icons.chevron_left_rounded),
+                    ),
+                    Expanded(
+                      child: Slider(
+                        value: _currentPage.toDouble(),
+                        min: 1,
+                        max: _totalPages.toDouble(),
+                        activeColor: AppColors.primarySage,
+                        onChanged: (v) => _pageCtrl.jumpToPage(v.round() - 1),
+                      ),
+                    ),
+                    Text(
+                      '$_currentPage',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    IconButton(
+                      onPressed: _currentPage < _totalPages
+                          ? () => _pageCtrl.nextPage(
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOut,
+                              )
+                          : null,
+                      icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RenderedPdfPage extends StatefulWidget {
+  final String pdfPath;
+  final int pageIndex;
+
+  const _RenderedPdfPage({
+    required this.pdfPath,
+    required this.pageIndex,
+  });
+
+  @override
+  State<_RenderedPdfPage> createState() => _RenderedPdfPageState();
+}
+
+class _RenderedPdfPageState extends State<_RenderedPdfPage> {
+  static const _pdfChannel = MethodChannel('com.smartmasjid/pdf_renderer');
+  String? _imagePath;
+  String? _err;
+
+  @override
+  void initState() {
+    super.initState();
+    _render();
+  }
+
+  Future<void> _render() async {
+    try {
+      final path = await _pdfChannel.invokeMethod<String>('renderPage', {
+        'path': widget.pdfPath,
+        'pageIndex': widget.pageIndex,
+        'width': 1080,
+      });
+      if (mounted) setState(() => _imagePath = path);
+    } catch (e) {
+      if (mounted) setState(() => _err = e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_imagePath != null) {
+      return InteractiveViewer(
+        minScale: 1.0,
+        maxScale: 3.5,
+        child: Container(
+          color: const Color(0xFFFDFBF5),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 20),
+          child: Image.file(File(_imagePath!), fit: BoxFit.contain),
+        ),
+      );
+    }
+    if (_err != null) {
+      return Center(
+        child: Text(
+          'Page ${widget.pageIndex + 1} preview unavailable',
+          style: const TextStyle(color: AppColors.textSecondary),
+        ),
+      );
+    }
+    return const Center(child: CircularProgressIndicator());
+  }
+}

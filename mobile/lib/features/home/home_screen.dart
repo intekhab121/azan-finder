@@ -124,6 +124,9 @@ class HomeScreen extends ConsumerWidget {
     final activeMasjid = session.activeMasjid;
     final timings = activeMasjid?.timings ?? _fallbackTimings;
     final next = TimeUtils.computeNextJamaat(timings);
+    final use24h = session.resolveUse24Hour(context);
+    final nextMode =
+        session.prayerModes[next.prayerKey] ?? PrayerAlertSoundMode.sound;
     final lang = session.locale.languageCode;
 
     final gridItems = [
@@ -293,7 +296,7 @@ class HomeScreen extends ConsumerWidget {
                         Text(
                           TimeUtils.formatTime(
                             next.jamaat24h,
-                            use24Hour: session.use24Hour,
+                            use24Hour: use24h,
                           ),
                           style: const TextStyle(
                             color: Colors.white,
@@ -302,14 +305,67 @@ class HomeScreen extends ConsumerWidget {
                             letterSpacing: -0.5,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Next prayer in ${TimeUtils.formatCountdown(next.timeRemaining)} • ${activeMasjid?.name ?? 'Local Schedule'}',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                          ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Next prayer in ${TimeUtils.formatCountdown(next.timeRemaining)} • ${activeMasjid?.name ?? 'Local Schedule'}',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(18),
+                              onTap: () => ref
+                                  .read(appSessionProvider.notifier)
+                                  .cyclePrayerSoundMode(next.prayerKey),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      switch (nextMode) {
+                                        PrayerAlertSoundMode.sound =>
+                                          Icons.volume_up_rounded,
+                                        PrayerAlertSoundMode.vibrate =>
+                                          Icons.vibration_rounded,
+                                        PrayerAlertSoundMode.silent =>
+                                          Icons.volume_off_rounded,
+                                      },
+                                      size: 16,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      switch (nextMode) {
+                                        PrayerAlertSoundMode.sound => 'Sound',
+                                        PrayerAlertSoundMode.vibrate =>
+                                          'Vibrate',
+                                        PrayerAlertSoundMode.silent => 'Muted',
+                                      },
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -480,11 +536,15 @@ class HomeScreen extends ConsumerWidget {
                                 color: AppColors.softMintTint,
                                 borderRadius: BorderRadius.circular(14),
                               ),
-                              child: Icon(
-                                item.icon,
-                                color: AppColors.primarySage,
-                                size: 24,
-                              ),
+                              child: item.label == 'Tasbih'
+                                  ? const Center(
+                                      child: TasbihBeadLoopIcon(size: 26),
+                                    )
+                                  : Icon(
+                                      item.icon,
+                                      color: AppColors.primarySage,
+                                      size: 24,
+                                    ),
                             ),
                             const SizedBox(height: 8),
                             Text(

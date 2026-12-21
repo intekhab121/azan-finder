@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
@@ -98,6 +99,91 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
         version: d.version,
       );
     });
+  }
+
+  Future<void> _updateMasjidDp(Masjid m) async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1080,
+      imageQuality: 85,
+    );
+    if (picked == null) return;
+    setState(() => _saving = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final repo = ref.read(repositoryProvider);
+      final url = await repo.uploadMediaBytes(
+        bucket: 'masjid-media',
+        path:
+            'masjid_dp/${m.masjidId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+        bytes: bytes,
+      );
+      await repo.updateMasjidMedia(
+        masjidId: m.masjidId,
+        photoUrl: url,
+      );
+      await ref.read(appSessionProvider.notifier).refresh();
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${m.name} display photo updated!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.unlistedRed,
+            content: Text(e.toString().replaceFirst('Bad state: ', '')),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _addGalleryPhoto(Masjid m) async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1200,
+      imageQuality: 82,
+    );
+    if (picked == null) return;
+    setState(() => _saving = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final repo = ref.read(repositoryProvider);
+      final url = await repo.uploadMediaBytes(
+        bucket: 'masjid-media',
+        path:
+            'masjid_gallery/${m.masjidId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+        bytes: bytes,
+      );
+      final nextGallery = [...m.galleryUrls, url];
+      await repo.updateMasjidMedia(
+        masjidId: m.masjidId,
+        galleryUrls: nextGallery,
+      );
+      await ref.read(appSessionProvider.notifier).refresh();
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo added to mosque gallery!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.unlistedRed,
+            content: Text(e.toString().replaceFirst('Bad state: ', '')),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _publishTimings(Masjid m, {bool confirmUnusual = false}) async {
@@ -343,7 +429,7 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
                             _StepperTimeRow(
                               label: 'Adhan',
                               time24h: row.adhan,
-                              use24Hour: session.use24Hour,
+                              use24Hour: session.resolveUse24Hour(context),
                               onDelta: (d) => _adjustPrayerTime(
                                 row.key,
                                 isAdhan: true,
@@ -354,7 +440,7 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
                             _StepperTimeRow(
                               label: 'Jamaat',
                               time24h: row.jamaat,
-                              use24Hour: session.use24Hour,
+                              use24Hour: session.resolveUse24Hour(context),
                               highlight: true,
                               onDelta: (d) => _adjustPrayerTime(
                                 row.key,
@@ -411,6 +497,31 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
                                 _viewHistoryDialog(selected.masjidId),
                             icon: const Icon(Icons.history_rounded),
                             label: const Text('History'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed:
+                                _saving ? null : () => _updateMasjidDp(selected),
+                            icon: const Icon(Icons.photo_camera_outlined),
+                            label: const Text('Change DP'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _saving
+                                ? null
+                                : () => _addGalleryPhoto(selected),
+                            icon: const Icon(Icons.add_photo_alternate_outlined),
+                            label: Text(
+                              'Add Photos (${selected.galleryUrls.length})',
+                            ),
                           ),
                         ),
                       ],

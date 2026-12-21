@@ -9,9 +9,10 @@ class AppUser {
   final String displayName;
   final String? email;
   final String? phoneNumber;
+  final String? avatarUrl;
   final UserRole role;
   final String preferredLanguage;
-  final String timeFormat; // '12h' | '24h'
+  final String timeFormat; // 'system' | '12h' | '24h'
   final bool isSuspended;
 
   const AppUser({
@@ -19,9 +20,10 @@ class AppUser {
     required this.displayName,
     this.email,
     this.phoneNumber,
+    this.avatarUrl,
     this.role = UserRole.user,
     this.preferredLanguage = 'en',
-    this.timeFormat = '12h',
+    this.timeFormat = 'system',
     this.isSuspended = false,
   });
 
@@ -31,9 +33,10 @@ class AppUser {
       displayName: map['displayName'] as String? ?? 'Namazi',
       email: map['email'] as String?,
       phoneNumber: map['phoneNumber'] as String?,
+      avatarUrl: map['avatarUrl'] as String?,
       role: _parseRole(map['role'] as String?),
       preferredLanguage: map['preferredLanguage'] as String? ?? 'en',
-      timeFormat: map['timeFormat'] as String? ?? '12h',
+      timeFormat: map['timeFormat'] as String? ?? 'system',
       isSuspended: map['isSuspended'] as bool? ?? false,
     );
   }
@@ -43,6 +46,7 @@ class AppUser {
         'displayName': displayName,
         'email': email,
         'phoneNumber': phoneNumber,
+        'avatarUrl': avatarUrl,
         'role': switch (role) {
           UserRole.user => 'user',
           UserRole.mosqueAdmin => 'mosque_admin',
@@ -98,6 +102,31 @@ class PrayerTimings {
     this.scheduleType = ScheduleType.regular,
     this.version = 1,
   });
+
+  List<({String key, String label, String adhan, String jamaat})> rowsForDate(
+    DateTime date,
+  ) {
+    final isFriday = date.weekday == DateTime.friday;
+    return [
+      (key: 'fajr', label: 'Fajr', adhan: fajrAdhan, jamaat: fajrJamaat),
+      isFriday
+          ? (
+              key: 'jumuah',
+              label: "Jumu'ah",
+              adhan: jumuahAdhan,
+              jamaat: jumuahJamaat
+            )
+          : (key: 'dhuhr', label: 'Dhuhr', adhan: dhuhrAdhan, jamaat: dhuhrJamaat),
+      (key: 'asr', label: 'Asr', adhan: asrAdhan, jamaat: asrJamaat),
+      (
+        key: 'maghrib',
+        label: 'Maghrib',
+        adhan: maghribAdhan,
+        jamaat: maghribJamaat
+      ),
+      (key: 'isha', label: 'Isha', adhan: ishaAdhan, jamaat: ishaJamaat),
+    ];
+  }
 
   List<({String key, String label, String adhan, String jamaat})> get rows => [
         (key: 'fajr', label: 'Fajr', adhan: fajrAdhan, jamaat: fajrJamaat),
@@ -168,6 +197,7 @@ class Masjid {
   final String name;
   final String? localName;
   final String? photoUrl;
+  final List<String> galleryUrls;
   final String address;
   final String state;
   final String district;
@@ -190,6 +220,7 @@ class Masjid {
     required this.name,
     this.localName,
     this.photoUrl,
+    this.galleryUrls = const [],
     required this.address,
     required this.state,
     required this.district,
@@ -215,13 +246,16 @@ class Masjid {
     PrayerTimings? timings,
     String? name,
     String? address,
+    String? photoUrl,
+    List<String>? galleryUrls,
     String? googlePlaceId,
   }) {
     return Masjid(
       masjidId: masjidId,
       name: name ?? this.name,
       localName: localName,
-      photoUrl: photoUrl,
+      photoUrl: photoUrl ?? this.photoUrl,
+      galleryUrls: galleryUrls ?? this.galleryUrls,
       address: address ?? this.address,
       state: state,
       district: district,
@@ -247,6 +281,7 @@ class Masjid {
       name: map['name'] as String? ?? '',
       localName: map['localName'] as String?,
       photoUrl: map['photoUrl'] as String?,
+      galleryUrls: (map['galleryUrls'] as List?)?.cast<String>() ?? const [],
       address: map['address'] as String? ?? '',
       state: map['state'] as String? ?? '',
       district: map['district'] as String? ?? '',
@@ -684,5 +719,85 @@ class QuranBookmark {
         'surah_number': surahNumber,
         'surah_name': surahName,
         'note': note,
+      };
+}
+
+enum PrayerAlertSoundMode { sound, vibrate, silent }
+
+class TasbihDua {
+  final String duaId;
+  final String arabicText;
+  final String transliteration;
+  final String meaning;
+  final String referenceCode;
+  final int sortOrder;
+
+  const TasbihDua({
+    required this.duaId,
+    required this.arabicText,
+    this.transliteration = '',
+    required this.meaning,
+    this.referenceCode = '',
+    this.sortOrder = 0,
+  });
+
+  factory TasbihDua.fromMap(Map<String, dynamic> map) {
+    return TasbihDua(
+      duaId: (map['dua_id'] ?? map['duaId'] ?? '') as String,
+      arabicText: (map['arabic_text'] ?? map['arabicText'] ?? '') as String,
+      transliteration:
+          (map['transliteration'] ?? '') as String,
+      meaning: (map['meaning'] ?? '') as String,
+      referenceCode:
+          (map['reference_code'] ?? map['referenceCode'] ?? '') as String,
+      sortOrder: (map['sort_order'] ?? map['sortOrder'] ?? 0) as int,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'dua_id': duaId,
+        'arabic_text': arabicText,
+        'transliteration': transliteration,
+        'meaning': meaning,
+        'reference_code': referenceCode,
+        'sort_order': sortOrder,
+      };
+}
+
+class HadithBook {
+  final String bookId;
+  final String title;
+  final String description;
+  final String? coverUrl;
+  final String pdfUrl;
+  final int totalPages;
+
+  const HadithBook({
+    required this.bookId,
+    required this.title,
+    this.description = '',
+    this.coverUrl,
+    required this.pdfUrl,
+    this.totalPages = 0,
+  });
+
+  factory HadithBook.fromMap(Map<String, dynamic> map) {
+    return HadithBook(
+      bookId: (map['book_id'] ?? map['bookId'] ?? '') as String,
+      title: (map['title'] ?? '') as String,
+      description: (map['description'] ?? '') as String,
+      coverUrl: (map['cover_url'] ?? map['coverUrl']) as String?,
+      pdfUrl: (map['pdf_url'] ?? map['pdfUrl'] ?? '') as String,
+      totalPages: (map['total_pages'] ?? map['totalPages'] ?? 0) as int,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'book_id': bookId,
+        'title': title,
+        'description': description,
+        'cover_url': coverUrl,
+        'pdf_url': pdfUrl,
+        'total_pages': totalPages,
       };
 }

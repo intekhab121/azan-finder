@@ -122,6 +122,7 @@ class PrayerNotificationScheduler {
     required Masjid? activeMasjid,
     required ActivePrayerSettings settings,
     required NotificationPreferences notificationPrefs,
+    Map<String, PrayerAlertSoundMode> prayerModes = const {},
     DateTime? referenceNow,
     int daysAhead = 3,
   }) async {
@@ -145,12 +146,9 @@ class PrayerNotificationScheduler {
 
     for (var dayOffset = 0; dayOffset < daysAhead; dayOffset++) {
       final day = DateTime(now.year, now.month, now.day + dayOffset);
-      final isFriday = day.weekday == DateTime.friday;
-
-      for (final row in timings.rows) {
-        if (row.key == 'jumuah' && !isFriday) continue;
-        if (row.key == 'dhuhr' && isFriday) continue;
+      for (final row in timings.rowsForDate(day)) {
         if (!settings.enabledPrayers.contains(row.key)) continue;
+        if (prayerModes[row.key] == PrayerAlertSoundMode.silent) continue;
 
         final parsed = TimeUtils.parseHHmm(row.jamaat);
         final jamaatTime = DateTime(

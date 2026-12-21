@@ -21,7 +21,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   bool _busy = false;
   String? _error;
   String? _info;
-  String? _pendingConfirmEmail;
 
   @override
   void dispose() {
@@ -51,7 +50,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       _busy = true;
       _error = null;
       _info = null;
-      _pendingConfirmEmail = null;
     });
     try {
       final notifier = ref.read(appSessionProvider.notifier);
@@ -63,9 +61,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     } on EmailConfirmationRequiredException catch (e) {
       if (mounted) {
         setState(() {
-          _info = e.message;
-          _pendingConfirmEmail = e.email;
-          _isRegister = false;
+          _error = e.message;
         });
       }
     } catch (e) {
@@ -73,30 +69,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         setState(() {
           _error = e.toString().replaceFirst('Bad state: ', '');
         });
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _resendEmail() async {
-    final email = _pendingConfirmEmail ?? _emailCtrl.text.trim();
-    if (email.isEmpty) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref.read(appSessionProvider.notifier).resendConfirmationEmail(email);
-      if (mounted) {
-        setState(() {
-          _info =
-              'Confirmation link re-sent to $email. Please check Inbox & Spam.';
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error = e.toString().replaceFirst('Bad state: ', ''));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -351,30 +323,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               color: AppColors.verifiedBg,
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _info!,
-                                  style: const TextStyle(
-                                    color: AppColors.primaryDeep,
-                                    fontSize: 12.5,
-                                  ),
-                                ),
-                                if (_pendingConfirmEmail != null) ...[
-                                  const SizedBox(height: 6),
-                                  TextButton.icon(
-                                    onPressed: _busy ? null : _resendEmail,
-                                    icon: const Icon(
-                                      Icons.mark_email_read_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text(
-                                      'Resend Confirmation Email',
-                                    ),
-                                  ),
-                                ],
-                              ],
+                            child: Text(
+                              _info!,
+                              style: const TextStyle(
+                                color: AppColors.primaryDeep,
+                                fontSize: 12.5,
+                              ),
                             ),
                           ),
                         ],

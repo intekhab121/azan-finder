@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/l10n/app_localizations.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../../core/models/domain_models.dart';
 import '../../core/utils/time_utils.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
@@ -151,19 +152,97 @@ class _MyMasjidsScreenState extends ConsumerState<MyMasjidsScreen> {
                           ),
                         ],
                       ),
+                    if (activeMasjid.timings != null) ...[
                       const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.tonal(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  PrayerTimesScreen(masjid: activeMasjid),
-                            ),
-                          ),
-                          child: const Text('View Details & Prayer Times ->'),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.softMintTint,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.softBorder),
+                        ),
+                        child: Column(
+                          children: [
+                            for (final row in activeMasjid.timings!
+                                .rowsForDate(DateTime.now()))
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 78,
+                                      child: Text(
+                                        row.label,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        'Adhan ${TimeUtils.formatTime(row.adhan, use24Hour: session.resolveUse24Hour(context))}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      TimeUtils.formatTime(
+                                        row.jamaat,
+                                        use24Hour:
+                                            session.resolveUse24Hour(context),
+                                      ),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13.5,
+                                        color: AppColors.primaryDeep,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    InkWell(
+                                      onTap: () => ref
+                                          .read(appSessionProvider.notifier)
+                                          .cyclePrayerSoundMode(row.key),
+                                      child: Icon(
+                                        switch (session.prayerModes[row.key] ??
+                                            PrayerAlertSoundMode.sound) {
+                                          PrayerAlertSoundMode.sound =>
+                                            Icons.volume_up_rounded,
+                                          PrayerAlertSoundMode.vibrate =>
+                                            Icons.vibration_rounded,
+                                          PrayerAlertSoundMode.silent =>
+                                            Icons.notifications_off_outlined,
+                                        },
+                                        size: 18,
+                                        color: (session.prayerModes[row.key] ==
+                                                PrayerAlertSoundMode.silent)
+                                            ? AppColors.unlistedRed
+                                            : AppColors.primarySage,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
                       ),
+                    ],
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonal(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                PrayerTimesScreen(masjid: activeMasjid),
+                          ),
+                        ),
+                        child: const Text('Full Schedule & Calendar ->'),
+                      ),
+                    ),
                       if (activeSettings.alertsEnabled) ...[
                         const SizedBox(height: 10),
                         Wrap(
@@ -241,34 +320,19 @@ class _MyMasjidsScreenState extends ConsumerState<MyMasjidsScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 20),
+            ] else ...[
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                    'No active prayer mosque selected yet. Pick one from Followed Masjids below.',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
             ],
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.softContainer,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.check_circle_outline,
-                    color: AppColors.primarySage,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      l10n.t('onlyOneActiveHint'),
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
           ],
           Text(
             'Followed Masjids (${session.followedMasjids.length})',
@@ -346,7 +410,7 @@ class _MyMasjidsScreenState extends ConsumerState<MyMasjidsScreen> {
                               ),
                               if (m.timings != null)
                                 Text(
-                                  'Next: ${TimeUtils.computeNextJamaat(m.timings!).prayerName} • ${TimeUtils.formatTime(TimeUtils.computeNextJamaat(m.timings!).jamaat24h, use24Hour: session.use24Hour)}',
+                                  'Next: ${TimeUtils.computeNextJamaat(m.timings!).prayerName} • ${TimeUtils.formatTime(TimeUtils.computeNextJamaat(m.timings!).jamaat24h, use24Hour: session.resolveUse24Hour(context))}',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: AppColors.primarySage,

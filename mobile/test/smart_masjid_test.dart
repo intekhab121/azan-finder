@@ -8,8 +8,12 @@ import 'package:smart_masjid_network/app/theme/app_theme.dart';
 import 'package:smart_masjid_network/core/models/domain_models.dart';
 import 'package:smart_masjid_network/core/repositories/local_test_repository.dart';
 import 'package:smart_masjid_network/core/services/prayer_notification_scheduler.dart';
+import 'package:smart_masjid_network/features/hadith/hadith_books_screen.dart';
 import 'package:smart_masjid_network/features/masjid/mosque_admin_dashboard.dart';
+import 'package:smart_masjid_network/features/profile/profile_screen.dart';
 import 'package:smart_masjid_network/features/quran/quran_index_data.dart';
+import 'package:smart_masjid_network/features/tools/qibla_screen.dart';
+import 'package:smart_masjid_network/features/tools/tasbih_screen.dart';
 import 'package:smart_masjid_network/main.dart';
 
 class RecordingNotificationDriver implements NotificationDriver {
@@ -399,6 +403,171 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         expect(find.text("Publish Today's Timings"), findsOneWidget);
+      },
+    );
+
+    test(
+      'Monday hides Jumuah, PrayerAlertSoundMode.silent skips alarms, and Admin CRUD RBAC',
+      () async {
+        const timings = PrayerTimings(
+          masjidId: 'm_1',
+          fajrAdhan: '04:30',
+          fajrJamaat: '05:00',
+          dhuhrAdhan: '12:15',
+          dhuhrJamaat: '12:45',
+          asrAdhan: '16:15',
+          asrJamaat: '16:45',
+          maghribAdhan: '18:10',
+          maghribJamaat: '18:15',
+          ishaAdhan: '19:45',
+          ishaJamaat: '20:15',
+          jumuahAdhan: '12:30',
+          jumuahJamaat: '13:15',
+        );
+
+        final monday = DateTime(2026, 12, 21); // Monday
+        final friday = DateTime(2026, 12, 25); // Friday
+        expect(timings.rowsForDate(monday).length, 5);
+        expect(timings.rowsForDate(monday).any((r) => r.key == 'jumuah'), isFalse);
+        expect(timings.rowsForDate(friday).length, 5);
+        expect(timings.rowsForDate(friday).any((r) => r.key == 'jumuah'), isTrue);
+        expect(timings.rowsForDate(friday).any((r) => r.key == 'dhuhr'), isFalse);
+
+        // Silent mode suppresses scheduled alarms for silenced prayers
+        final repo = LocalSmartMasjidRepository();
+        final driver = RecordingNotificationDriver();
+        final scheduler = PrayerNotificationScheduler(driver);
+        final lal = await repo.getMasjidById('m_lal_1');
+        final settings = await repo.setActivePrayerMosque(
+          uid: 'u_namazi',
+          masjidId: 'm_lal_1',
+          alertsEnabled: true,
+          reminderOffsetsMinutes: [15],
+          enabledPrayers: ['fajr', 'dhuhr'],
+        );
+        final prefs = await repo.getNotificationPreferences('u_namazi');
+        await scheduler.syncActiveMosqueSchedule(
+          activeMasjid: lal,
+          settings: settings,
+          notificationPrefs: prefs,
+          prayerModes: {
+            'fajr': PrayerAlertSoundMode.silent,
+            'dhuhr': PrayerAlertSoundMode.vibrate,
+          },
+          referenceNow: DateTime(2026, 12, 21, 4, 0),
+          daysAhead: 1,
+        );
+        expect(driver.scheduled.any((s) => s.title.contains('Fajr')), isFalse);
+        expect(driver.scheduled.any((s) => s.title.contains('Dhuhr')), isTrue);
+
+        // Admin RBAC for HadithBook, TasbihDua, Report resolution & Delete Masjid
+        repo.switchActiveUserForTesting('u_namazi');
+        const book = HadithBook(
+          bookId: 'book_1',
+          title: 'Test Book',
+          pdfUrl: 'https://example.com/test.pdf',
+          totalPages: 10,
+        );
+        await expectLater(() => repo.upsertHadithBook(book), throwsStateError);
+
+        const dua = TasbihDua(
+          duaId: 'dua_test',
+          arabicText: 'سُبْحَانَ اللَّهِ',
+          transliteration: 'SubhanAllah',
+          meaning: 'Glory be to Allah',
+        );
+        await expectLater(() => repo.upsertTasbihDua(dua), throwsStateError);
+
+        await repo.submitReport(
+          targetType: 'masjid',
+          targetId: 'm_pili_1',
+          reason: 'Incorrect address',
+          details: 'Pin needs removal',
+        );
+        expect((await repo.getOpenReports()).length, 1);
+
+        repo.switchActiveUserForTesting('u_super_admin');
+        await repo.upsertHadithBook(book);
+        expect((await repo.getHadithBooks()).any((b) => b.bookId == 'book_1'),
+            isTrue);
+        await repo.deleteHadithBook('book_1');
+        expect((await repo.getHadithBooks()).any((b) => b.bookId == 'book_1'),
+            isFalse);
+
+        await repo.upsertTasbihDua(dua);
+        expect((await repo.getTasbihDuas()).any((d) => d.duaId == 'dua_test'),
+            isTrue);
+        await repo.deleteTasbihDua('dua_test');
+
+        final reports = await repo.getOpenReports();
+        await repo.resolveReport(reports.first.reportId, 'delete_masjid');
+        expect(await repo.getMasjidById('m_pili_1'), isNull);
+      },
+    );
+
+    testWidgets(
+      'New Screens: Qibla without alignment slider, Tasbih video UI, Hadith 2-partition, Clean Profile',
+      (tester) async {
+        final repo = LocalSmartMasjidRepository();
+
+        // 1. Qibla Screen
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [repositoryProvider.overrideWithValue(repo)],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const QiblaScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('alignment'), findsNothing);
+
+        // 2. Tasbih Screen
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [repositoryProvider.overrideWithValue(repo)],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const TasbihScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText() == '0 / 99',
+          ),
+          findsOneWidget,
+        );
+
+        // 3. Hadith 2-Partition Screen
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [repositoryProvider.overrideWithValue(repo)],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const HadithBooksScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Hadith Books'), findsOneWidget);
+        expect(find.text('Hadiths'), findsOneWidget);
+
+        // 4. Clean Profile Screen without Quick Shortcuts & with System time format
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [repositoryProvider.overrideWithValue(repo)],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const ProfileScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Quick Shortcuts'), findsNothing);
+        expect(find.text('System'), findsOneWidget);
       },
     );
   });

@@ -1,5 +1,7 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
@@ -164,62 +166,8 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                                   p.sourceName.toLowerCase().contains(query))
                               .toList();
                       return ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(18),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [
-                                  AppColors.primarySage,
-                                  AppColors.primaryDeep,
-                                ],
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: const Icon(
-                                    Icons.campaign_rounded,
-                                    color: Colors.white,
-                                    size: 32,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                const Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Community Announcements',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 16.5,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                      SizedBox(height: 4),
-                                      Text(
-                                        'Important updates from verified mosques & foundations',
-                                        style: TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 12.5,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
                           Text(
                             'Latest Announcements',
                             style: Theme.of(context).textTheme.titleMedium,
@@ -309,73 +257,230 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
   }
 
   void _showRegisterOrgDialog(BuildContext context) {
+    final user = ref.read(appSessionProvider).user;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please sign in first to register an organization.'),
+        ),
+      );
+      return;
+    }
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
-    final cityCtrl = TextEditingController(text: 'Patna');
+    final addressCtrl = TextEditingController();
+    final cityCtrl = TextEditingController();
+    final stateCtrl = TextEditingController();
+    final emailCtrl = TextEditingController(text: user.email ?? '');
     final phoneCtrl = TextEditingController();
+    Uint8List? logoBytes;
+    var submitting = false;
+    String? errorMsg;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Register Islamic Organization'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Organization Name'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: descCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: cityCtrl,
-                decoration: const InputDecoration(labelText: 'City'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: phoneCtrl,
-                decoration: const InputDecoration(labelText: 'Contact Phone'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await ref.read(repositoryProvider).registerOrganization(
-                    name: nameCtrl.text,
-                    category: 'foundation',
-                    description: descCtrl.text,
-                    address: cityCtrl.text,
-                    city: cityCtrl.text,
-                    state: 'India',
-                    contactEmail: 'contact@org.in',
-                    contactPhone: phoneCtrl.text,
-                  );
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Organization submitted for Super Admin verification.',
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Register Islamic Organization'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: submitting
+                      ? null
+                      : () async {
+                          final picked = await ImagePicker().pickImage(
+                            source: ImageSource.gallery,
+                            maxWidth: 800,
+                            imageQuality: 85,
+                          );
+                          if (picked != null) {
+                            final bytes = await picked.readAsBytes();
+                            setLocal(() => logoBytes = bytes);
+                          }
+                        },
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.softMintTint,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.softBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 22,
+                          backgroundColor: AppColors.softContainer,
+                          backgroundImage:
+                              logoBytes != null ? MemoryImage(logoBytes!) : null,
+                          child: logoBytes == null
+                              ? const Icon(Icons.add_a_photo_outlined,
+                                  color: AppColors.primarySage)
+                              : null,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            logoBytes == null
+                                ? 'Tap to select Organization Logo (optional)'
+                                : 'Logo selected ✓ (tap to change)',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                );
-              }
-            },
-            child: const Text('Submit'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Organization Name *',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Description *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: addressCtrl,
+                  decoration: const InputDecoration(labelText: 'Full Address'),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: cityCtrl,
+                        decoration:
+                            const InputDecoration(labelText: 'City *'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: stateCtrl,
+                        decoration: const InputDecoration(labelText: 'State'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Contact Email'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Contact Phone'),
+                ),
+                if (errorMsg != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    errorMsg!,
+                    style: const TextStyle(
+                      color: AppColors.unlistedRed,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      final city = cityCtrl.text.trim();
+                      if (name.isEmpty || city.isEmpty) {
+                        setLocal(() => errorMsg =
+                            'Please enter organization name and city.');
+                        return;
+                      }
+                      setLocal(() {
+                        submitting = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        final repo = ref.read(repositoryProvider);
+                        String? logoUrl;
+                        if (logoBytes != null) {
+                          logoUrl = await repo.uploadMediaBytes(
+                            bucket: 'masjid-media',
+                            path:
+                                'org_logos/${user.uid}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+                            bytes: logoBytes!,
+                          );
+                        }
+                        await repo.registerOrganization(
+                          name: name,
+                          category: 'foundation',
+                          description: descCtrl.text.trim().isEmpty
+                              ? name
+                              : descCtrl.text.trim(),
+                          logoUrl: logoUrl,
+                          address: addressCtrl.text.trim().isEmpty
+                              ? city
+                              : addressCtrl.text.trim(),
+                          city: city,
+                          state: stateCtrl.text.trim().isEmpty
+                              ? 'India'
+                              : stateCtrl.text.trim(),
+                          contactEmail: emailCtrl.text.trim().isEmpty
+                              ? (user.email ?? 'contact@smartmasjid.app')
+                              : emailCtrl.text.trim(),
+                          contactPhone: phoneCtrl.text.trim(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          setState(() {});
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Organization submitted for Super Admin verification!',
+                              ),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setLocal(() {
+                          submitting = false;
+                          errorMsg =
+                              e.toString().replaceFirst('Bad state: ', '');
+                        });
+                      }
+                    },
+              child: submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Submit'),
+            ),
+          ],
+        ),
       ),
     );
   }

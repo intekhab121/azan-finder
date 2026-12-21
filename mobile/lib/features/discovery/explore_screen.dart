@@ -12,6 +12,7 @@ import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
 import '../masjid/create_masjid_screen.dart';
 import '../masjid/masjid_detail_screen.dart';
+import 'directions_screen.dart';
 
 class ExploreScreen extends ConsumerStatefulWidget {
   final bool initialMapMode;
@@ -178,7 +179,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                       children: [
                         Text(
                           nextPrayer != null
-                              ? '${nextPrayer.prayerName}  •  ${TimeUtils.formatTime(nextPrayer.jamaat24h, use24Hour: session.use24Hour)}'
+                              ? '${nextPrayer.prayerName}  •  ${TimeUtils.formatTime(nextPrayer.jamaat24h, use24Hour: session.resolveUse24Hour(context))}'
                               : 'Smart Masjid Discovery',
                           style: const TextStyle(
                             color: Colors.white,
@@ -664,7 +665,7 @@ class _MosqueResultCard extends ConsumerWidget {
                     const SizedBox(height: 4),
                     if (next != null)
                       Text(
-                        'Next: ${next.prayerName} ${TimeUtils.formatTime(next.jamaat24h, use24Hour: session.use24Hour)}',
+                        'Next: ${next.prayerName} ${TimeUtils.formatTime(next.jamaat24h, use24Hour: session.resolveUse24Hour(context))}',
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -683,8 +684,31 @@ class _MosqueResultCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded,
-                  color: AppColors.textSecondary),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 2),
+                      IconButton(
+                        tooltip: 'Directions',
+                        icon: const Icon(
+                          Icons.directions_rounded,
+                          color: AppColors.primarySage,
+                        ),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DirectionsScreen(
+                              name: item.name,
+                              address: item.address,
+                              latitude: item.latitude,
+                              longitude: item.longitude,
+                              photoUrl: item.masjid?.photoUrl,
+                              isVerified: item.isVerified,
+                            ),
+                          ),
+                        ),
+                      ),
             ],
           ),
         ),

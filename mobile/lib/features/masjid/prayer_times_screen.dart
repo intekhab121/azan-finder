@@ -89,7 +89,12 @@ class _PrayerTimesScreenState extends ConsumerState<PrayerTimesScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                _buildPrayerRows(timings, session.use24Hour, isToday),
+                _buildPrayerRows(
+                  timings,
+                  session.resolveUse24Hour(context),
+                  isToday,
+                  session.prayerModes,
+                ),
                 const SizedBox(height: 16),
                 Card(
                   child: SwitchListTile(
@@ -136,13 +141,18 @@ class _PrayerTimesScreenState extends ConsumerState<PrayerTimesScreen> {
     );
   }
 
-  Widget _buildPrayerRows(PrayerTimings timings, bool use24h, bool isToday) {
+  Widget _buildPrayerRows(
+    PrayerTimings timings,
+    bool use24h,
+    bool isToday,
+    Map<String, PrayerAlertSoundMode> soundModes,
+  ) {
     final now = DateTime.now();
     final next = TimeUtils.computeNextJamaat(timings, now: now);
 
     return Column(
       children: [
-        for (final row in timings.rows)
+        for (final row in timings.rowsForDate(_selectedDate))
           Builder(
             builder: (context) {
               final isNext = isToday && row.key == next.prayerKey;
@@ -158,6 +168,16 @@ class _PrayerTimesScreenState extends ConsumerState<PrayerTimesScreen> {
                   row.key != 'jumuah' &&
                   rowTime.isBefore(now) &&
                   !isNext;
+              final soundMode =
+                  soundModes[row.key] ?? PrayerAlertSoundMode.sound;
+              final soundIcon = switch (soundMode) {
+                PrayerAlertSoundMode.sound => Icons.notifications_active_rounded,
+                PrayerAlertSoundMode.vibrate => Icons.vibration_rounded,
+                PrayerAlertSoundMode.silent => Icons.notifications_off_outlined,
+              };
+              final soundColor = soundMode == PrayerAlertSoundMode.silent
+                  ? AppColors.textSecondary
+                  : AppColors.primarySage;
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
@@ -220,17 +240,30 @@ class _PrayerTimesScreenState extends ConsumerState<PrayerTimesScreen> {
                         color: AppColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     if (isNext)
-                      const Icon(
-                        Icons.notifications_active,
-                        color: AppColors.primarySage,
-                        size: 20,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.softMintTint,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text(
+                          'Next',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primarySage,
+                          ),
+                        ),
                       )
                     else if (isDone)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                          horizontal: 8,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
@@ -240,7 +273,7 @@ class _PrayerTimesScreenState extends ConsumerState<PrayerTimesScreen> {
                         child: const Text(
                           'Done',
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: AppColors.verifiedGreen,
                           ),
@@ -249,7 +282,7 @@ class _PrayerTimesScreenState extends ConsumerState<PrayerTimesScreen> {
                     else
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                          horizontal: 8,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
@@ -259,12 +292,33 @@ class _PrayerTimesScreenState extends ConsumerState<PrayerTimesScreen> {
                         child: const Text(
                           'Upcoming',
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: AppColors.primarySage,
                           ),
                         ),
                       ),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        ref
+                            .read(appSessionProvider.notifier)
+                            .cyclePrayerSoundMode(row.key);
+                      },
+                      child: Tooltip(
+                        message:
+                            'Alert: ${soundMode.name} (tap to change)',
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: AppColors.softMintTint,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(soundIcon, size: 18, color: soundColor),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               );

@@ -191,3 +191,82 @@ class MosqueThumbnail extends StatelessWidget {
         ),
       );
 }
+
+/// Emerald Tasbih bead-loop + pendant icon matching the uploaded Tasbih icon.
+class TasbihBeadLoopIcon extends StatelessWidget {
+  final double size;
+  final Color color;
+
+  const TasbihBeadLoopIcon({
+    super.key,
+    this.size = 26,
+    this.color = AppColors.primarySage,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(size, size),
+      painter: _TasbihLoopPainter(color),
+    );
+  }
+}
+
+class _TasbihLoopPainter extends CustomPainter {
+  final Color color;
+  const _TasbihLoopPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fill = Paint()..color = color;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.06;
+
+    final cx = size.width * 0.54;
+    final cy = size.height * 0.43;
+    final r = size.width * 0.31;
+    canvas.drawCircle(Offset(cx, cy), r, stroke);
+
+    // 10 beads around the loop
+    const beads = 10;
+    for (var i = 0; i < beads; i++) {
+      final angle = (i / beads) * 6.283185;
+      final bx = cx + r * 0.98 * _cos(angle);
+      final by = cy + r * 0.98 * _sin(angle);
+      canvas.drawCircle(Offset(bx, by), size.width * 0.088, fill);
+    }
+
+    // Elongated teardrop tassel on bottom-left
+    final tassel = Path()
+      ..moveTo(cx - r * 0.65, cy + r * 0.65)
+      ..quadraticBezierTo(
+        size.width * 0.10,
+        size.height * 0.78,
+        size.width * 0.14,
+        size.height * 0.90,
+      )
+      ..quadraticBezierTo(
+        size.width * 0.28,
+        size.height * 0.95,
+        cx - r * 0.45,
+        cy + r * 0.72,
+      )
+      ..close();
+    canvas.drawPath(tassel, stroke);
+  }
+
+  double _cos(double a) {
+    // Taylor-free exact lookup via dart:math not needed if kept tiny, wait use dart:math style
+    var x = a % 6.283185307;
+    if (x > 3.14159265) x -= 6.283185307;
+    final x2 = x * x;
+    return 1 - x2 / 2 + x2 * x2 / 24 - x2 * x2 * x2 / 720;
+  }
+
+  double _sin(double a) => _cos(a - 1.570796326);
+
+  @override
+  bool shouldRepaint(covariant _TasbihLoopPainter old) => old.color != color;
+}

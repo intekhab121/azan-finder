@@ -7,6 +7,7 @@ import '../../core/models/domain_models.dart';
 import '../../core/utils/time_utils.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
+import '../discovery/directions_screen.dart';
 import 'prayer_times_screen.dart';
 
 class MasjidDetailScreen extends ConsumerWidget {
@@ -56,6 +57,23 @@ class MasjidDetailScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
+                actions: [
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: CircleAvatar(
+                      backgroundColor: AppColors.surface,
+                      child: IconButton(
+                        tooltip: 'Report Incorrect Info / Duplicate',
+                        icon: const Icon(
+                          Icons.flag_outlined,
+                          color: AppColors.unlistedRed,
+                        ),
+                        onPressed: () =>
+                            _showReportDialog(context, ref, masjid.masjidId),
+                      ),
+                    ),
+                  ),
+                ],
                 flexibleSpace: FlexibleSpaceBar(
                   background: MosqueSkylineHeader(
                     height: 220,
@@ -138,7 +156,7 @@ class MasjidDetailScreen extends ConsumerWidget {
                                       ),
                                     ),
                                     Text(
-                                      '${next.prayerName} – ${TimeUtils.formatTime(next.jamaat24h, use24Hour: session.use24Hour)}',
+                                      '${next.prayerName} – ${TimeUtils.formatTime(next.jamaat24h, use24Hour: session.resolveUse24Hour(context))}',
                                       style: const TextStyle(
                                         fontSize: 17,
                                         fontWeight: FontWeight.w800,
@@ -154,76 +172,141 @@ class MasjidDetailScreen extends ConsumerWidget {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: masjid.isVerified
+                                ? () async {
+                                    try {
+                                      await ref
+                                          .read(appSessionProvider.notifier)
+                                          .toggleFollowMasjid(masjid.masjidId);
+                                    } catch (_) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Sign in from Profile to follow mosques.',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  }
+                                : null,
+                            icon: Icon(
+                              isFollowed
+                                  ? Icons.check_circle_rounded
+                                  : Icons.favorite_border_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              isFollowed ? l10n.t('following') : l10n.t('follow'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => DirectionsScreen(
+                                  name: masjid.name,
+                                  address: '${masjid.address}, ${masjid.city}',
+                                  latitude: masjid.latitude,
+                                  longitude: masjid.longitude,
+                                  photoUrl: masjid.photoUrl,
+                                  isVerified: masjid.isVerified,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.near_me_outlined, size: 18),
+                            label: Text(l10n.t('directions')),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (masjid.isVerified) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () async {
+                            final isCurrentlyActive =
+                                session.activePrayerSettings.activeMasjidId ==
+                                        masjid.masjidId &&
+                                    session.activePrayerSettings.alertsEnabled;
+                            await ref
+                                .read(appSessionProvider.notifier)
+                                .switchActivePrayerMasjid(
+                                  masjidId:
+                                      isCurrentlyActive ? null : masjid.masjidId,
+                                  alertsEnabled: !isCurrentlyActive,
+                                );
+                          },
+                          icon: Icon(
+                            (session.activePrayerSettings.activeMasjidId ==
+                                        masjid.masjidId &&
+                                    session.activePrayerSettings.alertsEnabled)
+                                ? Icons.notifications_active_rounded
+                                : Icons.notifications_none_rounded,
+                          ),
+                          label: Text(
+                            (session.activePrayerSettings.activeMasjidId ==
+                                        masjid.masjidId &&
+                                    session.activePrayerSettings.alertsEnabled)
+                                ? 'Active Prayer Alert On (Tap to Mute)'
+                                : l10n.t('setActiveAlert'),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
                     Text(
                       'About This Masjid',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'A peaceful verified mosque in ${masjid.locality}, ${masjid.city} with regular Jamaat timings and community announcements.',
+                      'A peaceful verified mosque in ${masjid.city}, ${masjid.state} with regular Jamaat timings and community updates.',
                       style: const TextStyle(color: AppColors.textSecondary),
                     ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: masjid.isVerified
-                            ? () async {
-                                try {
-                                  await ref
-                                      .read(appSessionProvider.notifier)
-                                      .toggleFollowMasjid(masjid.masjidId);
-                                } catch (_) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Sign in from Profile to follow mosques.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                }
-                              }
-                            : null,
-                        child: Text(
-                          isFollowed ? l10n.t('following') : l10n.t('follow'),
+                    if (masjid.galleryUrls.isNotEmpty) ...[
+                      const SizedBox(height: 18),
+                      Text(
+                        'Masjid Photos',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 140,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: masjid.galleryUrls.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 10),
+                          itemBuilder: (_, idx) => ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Image.network(
+                              masjid.galleryUrls[idx],
+                              width: 180,
+                              height: 140,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 180,
+                                height: 140,
+                                color: AppColors.softMintTint,
+                                child: const Icon(Icons.mosque_outlined),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () => launchDirectionsToCoordinates(
-                          masjid.latitude,
-                          masjid.longitude,
-                        ),
-                        icon: const Icon(Icons.near_me_outlined, size: 18),
-                        label: Text(l10n.t('directions')),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(
-                          Icons.error_outline,
-                          color: AppColors.unlistedRed,
-                        ),
-                        title: const Text(
-                          'Report Incorrect Info / Duplicate',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: const Text(
-                          'Help moderators keep mosque details accurate',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () =>
-                            _showReportDialog(context, ref, masjid.masjidId),
-                      ),
-                    ),
+                    ],
                   ],
                 ),
               ),

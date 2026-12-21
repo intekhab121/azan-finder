@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import '../models/domain_models.dart';
 import '../utils/dedup_engine.dart';
 import '../utils/geo_utils.dart';
@@ -29,6 +30,8 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   final List<DuplicateCandidateItem> _duplicates = [];
   final List<ReportTicket> _reports = [];
   final List<Hadith> _hadiths = [];
+  final List<HadithBook> _hadithBooks = [];
+  final List<TasbihDua> _tasbihDuas = [];
   final Map<String, List<QuranBookmark>> _quranBookmarks = {};
 
   LocalSmartMasjidRepository({bool seedDemoData = true}) {
@@ -234,7 +237,7 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     _hadiths.addAll(const [
       Hadith(
         hadithId: 'hadith-bukhari-001',
-        bookName: 'Sahih Bukhari',
+        bookName: 'General',
         chapter: 'Book of Revelation',
         arabicText: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى',
         englishText:
@@ -249,7 +252,7 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       ),
       Hadith(
         hadithId: 'hadith-muslim-001',
-        bookName: 'Sahih Muslim',
+        bookName: 'General',
         chapter: 'Book of Purification',
         arabicText: 'الطُّهُورُ شَطْرُ الإِيمَانِ وَالْحَمْدُ لِلَّهِ تَمْلأُ الْمِيزَانَ',
         englishText:
@@ -259,20 +262,54 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
         narrator: 'Abu Malik al-Ashari (RA)',
         referenceCode: 'Sahih Muslim 223',
       ),
-      Hadith(
-        hadithId: 'hadith-riyad-001',
-        bookName: 'Riyad-us Saliheen',
-        chapter: 'Excellence of Congregational Prayer',
-        arabicText:
-            'صَلاَةُ الْجَمَاعَةِ تَفْضُلُ صَلاَةَ الْفَذِّ بِسَبْعٍ وَعِشْرِينَ دَرَجَةً',
-        englishText:
-            'Prayer in congregation is twenty-seven times more rewarding than prayer offered alone.',
-        urduText:
-            'باجماعت نماز اکیلے پڑھنے سے ستائیس درجہ زیادہ فضیلت رکھتی ہے۔',
-        hindiText:
-            'जमात के साथ नमाज़ अकेले पढ़ने से सत्ताईस दर्जे अधिक फ़ज़ीलत रखती है।',
-        narrator: 'Abdullah ibn Umar (RA)',
-        referenceCode: 'Riyad as-Salihin 1064',
+    ]);
+
+    _hadithBooks.add(
+      const HadithBook(
+        bookId: 'book_status_of_women',
+        title: 'The Status of Women in Islaam',
+        description:
+            'Islamic book detailing honour, rights, and responsibilities of women in Islam.',
+        coverUrl:
+            'https://raw.githubusercontent.com/intekhab121/azan-finder/main/book_pages/status_of_women_cover.jpg',
+        pdfUrl:
+            'https://raw.githubusercontent.com/intekhab121/azan-finder/main/book_pages/status_of_women_in_islam.pdf',
+        totalPages: 65,
+      ),
+    );
+
+    _tasbihDuas.addAll(const [
+      TasbihDua(
+        duaId: 'dua_subhanallah',
+        arabicText: 'سُبْحَانَ اللَّهِ',
+        transliteration: 'Subḥān Allāh',
+        meaning: 'Glory be to Allah',
+        referenceCode: 'Tasbih',
+        sortOrder: 1,
+      ),
+      TasbihDua(
+        duaId: 'dua_alhamdulillah',
+        arabicText: 'الْحَمْدُ لِلَّهِ',
+        transliteration: 'Al-ḥamdu lillāh',
+        meaning: 'All praise belongs to Allah',
+        referenceCode: 'Tasbih',
+        sortOrder: 2,
+      ),
+      TasbihDua(
+        duaId: 'dua_allahuakbar',
+        arabicText: 'اللَّهُ أَكْبَرُ',
+        transliteration: 'Allāhu Akbar',
+        meaning: 'Allah is the Greatest',
+        referenceCode: 'Tasbih',
+        sortOrder: 3,
+      ),
+      TasbihDua(
+        duaId: 'dua_ajirni',
+        arabicText: 'أَللَّهُمَّ أَجِرْنِي مِنَ النَّارِ',
+        transliteration: 'Allāhuma Ajirni minan nār',
+        meaning: 'O Allah, save me from the fire (Jahannam).',
+        referenceCode: 'Sunan Abi Dawud 5079',
+        sortOrder: 4,
       ),
     ]);
   }
@@ -418,6 +455,47 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<void> updateUserProfile({
+    String? displayName,
+    String? avatarUrl,
+  }) async {
+    if (_currentUser == null) return;
+    final updated = AppUser(
+      uid: _currentUser!.uid,
+      displayName: displayName?.trim().isNotEmpty == true
+          ? displayName!.trim()
+          : _currentUser!.displayName,
+      email: _currentUser!.email,
+      avatarUrl: avatarUrl ?? _currentUser!.avatarUrl,
+      role: _currentUser!.role,
+      preferredLanguage: _currentUser!.preferredLanguage,
+      timeFormat: _currentUser!.timeFormat,
+    );
+    _users[updated.uid] = updated;
+    _currentUser = updated;
+    _userController.add(updated);
+  }
+
+  @override
+  Future<String> uploadMediaBytes({
+    required String bucket,
+    required String path,
+    required Uint8List bytes,
+    String contentType = 'image/jpeg',
+  }) async =>
+      'https://local.mock/$bucket/$path';
+
+  @override
+  Future<List<GeoPlaceMatch>> autocompletePlaces(
+    String query, {
+    double? nearLat,
+    double? nearLng,
+  }) async {
+    final m = await geocodePlaceQuery(query);
+    return m == null ? const [] : [m];
+  }
+
+  @override
   Future<GeoPlaceMatch?> geocodePlaceQuery(String query) async {
     final lower = query.trim().toLowerCase();
     if (lower.contains('darbhanga')) {
@@ -451,6 +529,7 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   Future<Masjid> registerMasjid({
     required String name,
     String? localName,
+    String? photoUrl,
     required String address,
     required String state,
     required String district,
@@ -496,6 +575,7 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       masjidId: id,
       name: name.trim(),
       localName: localName?.trim(),
+      photoUrl: photoUrl,
       address: address.trim(),
       state: state.trim(),
       district: district.trim(),
@@ -527,6 +607,19 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     );
     _masjids[id] = masjid;
     return masjid;
+  }
+
+  @override
+  Future<Masjid> updateMasjidMedia({
+    required String masjidId,
+    String? photoUrl,
+    List<String>? galleryUrls,
+  }) async {
+    final m = _masjids[masjidId];
+    if (m == null) throw StateError('Masjid not found.');
+    final updated = m.copyWith(photoUrl: photoUrl, galleryUrls: galleryUrls);
+    _masjids[masjidId] = updated;
+    return updated;
   }
 
   @override
@@ -744,10 +837,20 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       _orgs.values.where((o) => o.isVerified).toList();
 
   @override
+  Future<List<Organization>> getManagedOrganizations(String uid) async {
+    return _orgs.values
+        .where((o) =>
+            _orgOwners[o.organizationId] == uid ||
+            (_orgAdmins[o.organizationId]?.contains(uid) ?? false))
+        .toList();
+  }
+
+  @override
   Future<Organization> registerOrganization({
     required String name,
     required String category,
     required String description,
+    String? logoUrl,
     required String address,
     required String city,
     required String state,
@@ -761,6 +864,7 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       name: name.trim(),
       category: category,
       description: description.trim(),
+      logoUrl: logoUrl,
       address: address.trim(),
       city: city.trim(),
       state: state.trim(),
@@ -771,6 +875,33 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     _orgs[id] = org;
     _orgOwners[id] = uid;
     return org;
+  }
+
+  @override
+  Future<Organization> updateOrganizationProfile({
+    required String organizationId,
+    String? logoUrl,
+    String? description,
+    String? contactPhone,
+  }) async {
+    final o = _orgs[organizationId];
+    if (o == null) throw StateError('Organization not found.');
+    final updated = Organization(
+      organizationId: o.organizationId,
+      name: o.name,
+      category: o.category,
+      description: description ?? o.description,
+      logoUrl: logoUrl ?? o.logoUrl,
+      address: o.address,
+      city: o.city,
+      state: o.state,
+      contactEmail: o.contactEmail,
+      contactPhone: contactPhone ?? o.contactPhone,
+      verificationStatus: o.verificationStatus,
+      followerCount: o.followerCount,
+    );
+    _orgs[organizationId] = updated;
+    return updated;
   }
 
   @override
@@ -815,6 +946,11 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       .toList();
 
   @override
+  Future<List<Masjid>> getAllVerifiedMasjids() async => _masjids.values
+      .where((m) => m.verificationStatus == VerificationStatus.verified)
+      .toList();
+
+  @override
   Future<List<Organization>> getPendingOrganizations() async => _orgs.values
       .where((o) => o.verificationStatus == VerificationStatus.pending)
       .toList();
@@ -824,7 +960,33 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       _duplicates.where((d) => d.status == 'open').toList();
 
   @override
-  Future<List<ReportTicket>> getOpenReports() async => _reports;
+  Future<List<ReportTicket>> getOpenReports() async {
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    _reports.removeWhere((r) => r.createdAt.isBefore(cutoff));
+    return _reports.where((r) => r.status == 'open').toList();
+  }
+
+  @override
+  Future<void> deleteMasjid(String masjidId) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Super Admin role required.');
+    }
+    _masjids.remove(masjidId);
+  }
+
+  @override
+  Future<void> resolveReport(String reportId, String action) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Super Admin role required.');
+    }
+    final rep = _reports.where((r) => r.reportId == reportId).firstOrNull;
+    if (rep == null) return;
+    if (action == 'delete_masjid') _masjids.remove(rep.targetId);
+    if (action == 'suspend_masjid') {
+      setMasjidStatusForTesting(rep.targetId, VerificationStatus.suspended);
+    }
+    _reports.removeWhere((r) => r.reportId == reportId);
+  }
 
   @override
   Future<void> verifyMasjid(String masjidId, VerificationStatus decision) async {
@@ -936,5 +1098,49 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     for (final list in _quranBookmarks.values) {
       list.removeWhere((b) => b.bookmarkId == bookmarkId);
     }
+  }
+
+  @override
+  Future<List<HadithBook>> getHadithBooks() async =>
+      List.unmodifiable(_hadithBooks);
+
+  @override
+  Future<HadithBook> upsertHadithBook(HadithBook book) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add Hadith Books.');
+    }
+    _hadithBooks.removeWhere((b) => b.bookId == book.bookId);
+    _hadithBooks.insert(0, book);
+    return book;
+  }
+
+  @override
+  Future<void> deleteHadithBook(String bookId) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete Hadith Books.');
+    }
+    _hadithBooks.removeWhere((b) => b.bookId == bookId);
+  }
+
+  @override
+  Future<List<TasbihDua>> getTasbihDuas() async =>
+      List.unmodifiable(_tasbihDuas);
+
+  @override
+  Future<TasbihDua> upsertTasbihDua(TasbihDua dua) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add Duas.');
+    }
+    _tasbihDuas.removeWhere((d) => d.duaId == dua.duaId);
+    _tasbihDuas.add(dua);
+    return dua;
+  }
+
+  @override
+  Future<void> deleteTasbihDua(String duaId) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete Duas.');
+    }
+    _tasbihDuas.removeWhere((d) => d.duaId == duaId);
   }
 }

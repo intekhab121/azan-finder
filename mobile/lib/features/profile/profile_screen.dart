@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../app/l10n/app_localizations.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
-import '../follow/my_masjids_screen.dart';
 import '../masjid/create_masjid_screen.dart';
 import '../masjid/mosque_admin_dashboard.dart';
 import '../organizations/organization_admin_dashboard.dart';
-import '../quran/quran_hub_screen.dart';
 import '../super_admin/super_admin_dashboard.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -26,6 +25,112 @@ class ProfileScreen extends ConsumerWidget {
     };
   }
 
+  Future<void> _showEditProfileDialog(
+    BuildContext context,
+    WidgetRef ref,
+    AppUser user,
+  ) async {
+    final nameCtrl = TextEditingController(text: user.displayName);
+    var saving = false;
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Edit Profile'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Full Name'),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const Text('Change Profile Photo'),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final picked = await ImagePicker().pickImage(
+                          source: ImageSource.gallery,
+                          maxWidth: 720,
+                          imageQuality: 85,
+                        );
+                        if (picked == null) return;
+                        setLocal(() => saving = true);
+                        try {
+                          final bytes = await picked.readAsBytes();
+                          final repo = ref.read(repositoryProvider);
+                          final url = await repo.uploadMediaBytes(
+                            bucket: 'masjid-media',
+                            path:
+                                'avatars/${user.uid}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+                            bytes: bytes,
+                          );
+                          await repo.updateUserProfile(avatarUrl: url);
+                          await ref
+                              .read(appSessionProvider.notifier)
+                              .refresh();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Profile photo updated!')),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                backgroundColor: AppColors.unlistedRed,
+                                content: Text(e.toString()),
+                              ),
+                            );
+                          }
+                        } finally {
+                          setLocal(() => saving = false);
+                        }
+                      },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final trimmed = nameCtrl.text.trim();
+                      if (trimmed.isEmpty) return;
+                      setLocal(() => saving = true);
+                      try {
+                        await ref
+                            .read(repositoryProvider)
+                            .updateUserProfile(displayName: trimmed);
+                        await ref.read(appSessionProvider.notifier).refresh();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } catch (e) {
+                        setLocal(() => saving = false);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              backgroundColor: AppColors.unlistedRed,
+                              content: Text(e.toString()),
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -33,6 +138,7 @@ class ProfileScreen extends ConsumerWidget {
     final user = session.user;
     final prefs = session.notificationPreferences;
     final activeAlertsCount = session.activePrayerSettings.alertsEnabled ? 1 : 0;
+    final hasAvatar = user?.avatarUrl != null && user!.avatarUrl!.isNotEmpty;
 
     return Scaffold(
       body: ListView(
@@ -46,14 +152,19 @@ class ProfileScreen extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      const CircleAvatar(
+                      CircleAvatar(
                         radius: 34,
                         backgroundColor: AppColors.softContainer,
-                        child: Icon(
-                          Icons.person,
-                          size: 36,
-                          color: AppColors.primarySage,
-                        ),
+                        backgroundImage: hasAvatar
+                            ? NetworkImage(user.avatarUrl!)
+                            : null,
+                        child: hasAvatar
+                            ? null
+                            : const Icon(
+                                Icons.person,
+                                size: 36,
+                                color: AppColors.primarySage,
+                              ),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -89,6 +200,16 @@ class ProfileScreen extends ConsumerWidget {
                               .read(appSessionProvider.notifier)
                               .exitGuestMode(),
                           child: const Text('Sign In'),
+                        )
+                      else
+                        IconButton(
+                          tooltip: 'Edit Profile',
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            color: AppColors.primarySage,
+                          ),
+                          onPressed: () =>
+                              _showEditProfileDialog(context, ref, user),
                         ),
                     ],
                   ),
@@ -130,16 +251,18 @@ class ProfileScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (user != null && user.role != UserRole.user) ...[
+                if (user != null) ...[
                   Text(
-                    'Administration Console',
+                    user.role == UserRole.user
+                        ? 'Owner & Community Profiles'
+                        : 'Administration Console',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
                   Card(
                     child: Column(
                       children: [
-                        if (user.role == UserRole.superAdmin)
+                        if (user.role == UserRole.superAdmin) ...[
                           ListTile(
                             leading: const Icon(
                               Icons.verified_user_outlined,
@@ -147,7 +270,7 @@ class ProfileScreen extends ConsumerWidget {
                             ),
                             title: Text(l10n.t('superAdminDashboard')),
                             subtitle: const Text(
-                              'Verify mosques, foundations & duplicates',
+                              'Verify/delete mosques, orgs, reports & Hadiths',
                               style: TextStyle(fontSize: 12),
                             ),
                             trailing: const Icon(Icons.chevron_right),
@@ -157,93 +280,49 @@ class ProfileScreen extends ConsumerWidget {
                               ),
                             ),
                           ),
-                        if (user.role == UserRole.mosqueAdmin ||
-                            user.role == UserRole.superAdmin) ...[
                           const Divider(height: 1),
-                          ListTile(
-                            leading: const Icon(
-                              Icons.admin_panel_settings_outlined,
-                              color: AppColors.primarySage,
-                            ),
-                            title: Text(l10n.t('mosqueAdminDashboard')),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const MosqueAdminDashboard(),
-                              ),
+                        ],
+                        ListTile(
+                          leading: const Icon(
+                            Icons.admin_panel_settings_outlined,
+                            color: AppColors.primarySage,
+                          ),
+                          title: Text(l10n.t('mosqueAdminDashboard')),
+                          subtitle: const Text(
+                            'Update prayer timings, Masjid DP & photos',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const MosqueAdminDashboard(),
                             ),
                           ),
-                        ],
-                        if (user.role == UserRole.organizationAdmin ||
-                            user.role == UserRole.superAdmin) ...[
-                          const Divider(height: 1),
-                          ListTile(
-                            leading: const Icon(
-                              Icons.account_balance_outlined,
-                              color: AppColors.primarySage,
-                            ),
-                            title: Text(l10n.t('orgAdminDashboard')),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    const OrganizationAdminDashboard(),
-                              ),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(
+                            Icons.account_balance_outlined,
+                            color: AppColors.primarySage,
+                          ),
+                          title: Text(l10n.t('orgAdminDashboard')),
+                          subtitle: const Text(
+                            'Manage organization logo, bio & official notices',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const OrganizationAdminDashboard(),
                             ),
                           ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 16),
                 ],
-                Text(
-                  'Quick Shortcuts',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                Card(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.mosque_rounded,
-                            color: AppColors.primarySage),
-                        title: const Text('My Masjids & Prayer Alarms'),
-                        subtitle: const Text(
-                            'Follow multiple masjids • 1 active alert mosque',
-                            style: TextStyle(fontSize: 12)),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                              builder: (_) => const MyMasjidsScreen()),
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.bookmarks_outlined,
-                            color: AppColors.primarySage),
-                        title: const Text('Quran & Saved Bookmarks'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                              builder: (_) => const QuranHubScreen()),
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.add_business_outlined,
-                            color: AppColors.primarySage),
-                        title: Text(l10n.t('createMasjid')),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                              builder: (_) => const CreateMasjidScreen()),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
                 Text(
                   'Account Settings',
                   style: Theme.of(context).textTheme.titleMedium,
@@ -252,6 +331,16 @@ class ProfileScreen extends ConsumerWidget {
                 Card(
                   child: Column(
                     children: [
+                      if (user != null) ...[
+                        ListTile(
+                          leading: const Icon(Icons.person_outline),
+                          title: const Text('Edit Name & Profile Photo'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () =>
+                              _showEditProfileDialog(context, ref, user),
+                        ),
+                        const Divider(height: 1),
+                      ],
                       ListTile(
                         leading: const Icon(Icons.translate),
                         title: Text(l10n.t('language')),
@@ -276,15 +365,34 @@ class ProfileScreen extends ConsumerWidget {
                         ),
                       ),
                       const Divider(height: 1),
-                      SwitchListTile(
-                        secondary: const Icon(Icons.access_time),
+                      ListTile(
+                        leading: const Icon(Icons.access_time),
                         title: Text(l10n.t('timeFormat')),
-                        subtitle:
-                            Text(session.use24Hour ? '24-hour' : '12-hour'),
-                        value: session.use24Hour,
-                        onChanged: (v) => ref
-                            .read(appSessionProvider.notifier)
-                            .setTimeFormat(v),
+                        trailing: DropdownButton<String>(
+                          value: session.timeFormatMode,
+                          underline: const SizedBox.shrink(),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'system',
+                              child: Text('System'),
+                            ),
+                            DropdownMenuItem(
+                              value: '12h',
+                              child: Text('12-hour'),
+                            ),
+                            DropdownMenuItem(
+                              value: '24h',
+                              child: Text('24-hour'),
+                            ),
+                          ],
+                          onChanged: (mode) {
+                            if (mode != null) {
+                              ref
+                                  .read(appSessionProvider.notifier)
+                                  .setTimeFormatMode(mode);
+                            }
+                          },
+                        ),
                       ),
                       const Divider(height: 1),
                       ListTile(

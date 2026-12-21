@@ -1,10 +1,15 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/widgets/mosque_artwork.dart';
+import 'book_reader_screen.dart';
 
 class HadithBooksScreen extends ConsumerStatefulWidget {
   const HadithBooksScreen({super.key});
@@ -14,68 +19,277 @@ class HadithBooksScreen extends ConsumerStatefulWidget {
 }
 
 class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
-  static const List<(String name, String arabic, IconData icon)> _books = [
-    ('All', 'الكل', Icons.library_books_rounded),
-    ('Sahih Bukhari', 'صحيح البخاري', Icons.menu_book_rounded),
-    ('Sahih Muslim', 'صحيح مسلم', Icons.mosque_rounded),
-    ('Riyad-us Saliheen', 'رياض الصالحين', Icons.spa_rounded),
-    ("Sunan An-Nasa'i", 'سنن النسائي', Icons.auto_stories_rounded),
-    ('Sunan Ibn Majah', 'سنن ابن ماجه', Icons.balance_rounded),
-    ("Jami' at-Tirmidhi", 'جامع الترمذي', Icons.brightness_low_rounded),
-  ];
+  static const _pdfChannel = MethodChannel('com.smartmasjid/pdf_renderer');
 
-  String _selectedBook = 'All';
+  int _partition = 0; // 0 = Hadith Books (PDF), 1 = Hadiths
   bool _loading = true;
+  List<HadithBook> _books = const [];
   List<Hadith> _hadiths = const [];
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadHadiths());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAll());
   }
 
-  Future<void> _loadHadiths() async {
+  Future<void> _loadAll() async {
     setState(() => _loading = true);
     try {
-      final list = await ref
-          .read(repositoryProvider)
-          .getHadiths(bookName: _selectedBook);
-      if (mounted) setState(() => _hadiths = list);
+      final repo = ref.read(repositoryProvider);
+      final results = await Future.wait([
+        repo.getHadithBooks(),
+        repo.getHadiths(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _books = results[0] as List<HadithBook>;
+          _hadiths = results[1] as List<Hadith>;
+        });
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _setAsHomeHadith(Hadith hadith) async {
-    try {
-      await ref.read(repositoryProvider).setHomeHadith(hadith.hadithId);
-      ref.invalidate(homeHadithProvider);
-      await _loadHadiths();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${hadith.referenceCode} is now featured on Home!'),
+  Future<void> _openAddDialog() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'What would you like to add?',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppColors.softContainer,
+                  child: Icon(Icons.picture_as_pdf_rounded,
+                      color: AppColors.primarySage),
+                ),
+                title: const Text('Upload Hadith / Islamic Book (PDF)'),
+                subtitle: const Text(
+                  'Select a cover image & PDF — converts into swipeable pages automatically.',
+                ),
+                onTap: () => Navigator.pop(ctx, 'book'),
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppColors.softContainer,
+                  child: Icon(Icons.auto_stories_rounded,
+                      color: AppColors.primarySage),
+                ),
+                title: const Text('Add Individual Hadith'),
+                subtitle: const Text(
+                  'Add Arabic + translation and optionally pin to Home front page.',
+                ),
+                onTap: () => Navigator.pop(ctx, 'hadith'),
+              ),
+            ],
           ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))),
-        );
-      }
+        ),
+      ),
+    );
+
+    if (choice == 'book') {
+      await _openUploadBookDialog();
+    } else if (choice == 'hadith') {
+      await _openHadithEditorSheet();
     }
   }
 
-  Future<void> _deleteHadith(Hadith hadith) async {
-    await ref.read(repositoryProvider).deleteHadith(hadith.hadithId);
-    ref.invalidate(homeHadithProvider);
-    await _loadHadiths();
+  Future<void> _openUploadBookDialog() async {
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    Uint8List? coverBytes;
+    File? pdfFile;
+    int detectedPages = 0;
+    bool uploading = false;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            18,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Upload Hadith Book (PDF + Cover)',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(labelText: 'Book Title *'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration:
+                      const InputDecoration(labelText: 'Short Description'),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: uploading
+                            ? null
+                            : () async {
+                                final pick = await ImagePicker().pickImage(
+                                  source: ImageSource.gallery,
+                                  maxWidth: 800,
+                                  imageQuality: 80,
+                                );
+                                if (pick != null) {
+                                  final b = await pick.readAsBytes();
+                                  setModal(() => coverBytes = b);
+                                }
+                              },
+                        icon: Icon(
+                          coverBytes != null
+                              ? Icons.check_circle_rounded
+                              : Icons.image_outlined,
+                          size: 18,
+                        ),
+                        label: Text(
+                          coverBytes != null ? 'Cover Ready' : 'Cover Image',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: uploading
+                            ? null
+                            : () async {
+                                final picked = await FilePicker.pickFile(
+                                  type: FileType.custom,
+                                  allowedExtensions: ['pdf'],
+                                );
+                                final p = picked?.path;
+                                if (p != null) {
+                                  int pages = 0;
+                                  try {
+                                    pages = await _pdfChannel.invokeMethod<int>(
+                                          'getPageCount',
+                                          {'path': p},
+                                        ) ??
+                                        0;
+                                  } catch (_) {}
+                                  setModal(() {
+                                    pdfFile = File(p);
+                                    detectedPages = pages;
+                                    if (titleCtrl.text.trim().isEmpty) {
+                                      titleCtrl.text =
+                                          picked!.name.replaceAll('.pdf', '');
+                                    }
+                                  });
+                                }
+                              },
+                        icon: Icon(
+                          pdfFile != null
+                              ? Icons.check_circle_rounded
+                              : Icons.upload_file_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          pdfFile != null
+                              ? 'PDF ($detectedPages p)'
+                              : 'Select PDF *',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: uploading
+                      ? null
+                      : () async {
+                          if (titleCtrl.text.trim().isEmpty ||
+                              pdfFile == null) {
+                            return;
+                          }
+                          setModal(() => uploading = true);
+                          try {
+                            final repo = ref.read(repositoryProvider);
+                            final bookId =
+                                'book_${const Uuid().v4().substring(0, 8)}';
+                            String? coverUrl;
+                            if (coverBytes != null) {
+                              coverUrl = await repo.uploadMediaBytes(
+                                bucket: 'hadith-books',
+                                path: '${bookId}_cover.jpg',
+                                bytes: coverBytes!,
+                              );
+                            }
+                            final pdfBytes = await pdfFile!.readAsBytes();
+                            final pdfUrl = await repo.uploadMediaBytes(
+                              bucket: 'hadith-books',
+                              path: '$bookId.pdf',
+                              bytes: pdfBytes,
+                              contentType: 'application/pdf',
+                            );
+                            await repo.upsertHadithBook(
+                              HadithBook(
+                                bookId: bookId,
+                                title: titleCtrl.text.trim(),
+                                description: descCtrl.text.trim(),
+                                coverUrl: coverUrl,
+                                pdfUrl: pdfUrl,
+                                totalPages: detectedPages,
+                              ),
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx, true);
+                          } catch (e) {
+                            setModal(() => uploading = false);
+                            if (ctx.mounted) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                SnackBar(content: Text(e.toString())),
+                              );
+                            }
+                          }
+                        },
+                  child: uploading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Publish Hadith Book'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (saved == true) {
+      ref.invalidate(hadithBooksProvider);
+      await _loadAll();
+    }
   }
 
-  Future<void> _openEditorSheet({Hadith? existing}) async {
-    final bookNotifier =
-        ValueNotifier<String>(existing?.bookName ?? 'Sahih Bukhari');
+  Future<void> _openHadithEditorSheet({Hadith? existing}) async {
     final chapterCtrl = TextEditingController(text: existing?.chapter ?? '');
     final arabicCtrl = TextEditingController(text: existing?.arabicText ?? '');
     final englishCtrl = TextEditingController(text: existing?.englishText ?? '');
@@ -102,34 +316,17 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  existing == null ? 'Add New Hadith (Admin)' : 'Edit Hadith',
+                  existing == null ? 'Add Hadith (Admin)' : 'Edit Hadith',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 12),
-                ValueListenableBuilder<String>(
-                  valueListenable: bookNotifier,
-                  builder: (_, val, __) => DropdownButtonFormField<String>(
-                    initialValue: val,
-                    decoration: const InputDecoration(labelText: 'Collection'),
-                    items: _books
-                        .where((b) => b.$1 != 'All')
-                        .map((b) => DropdownMenuItem(
-                              value: b.$1,
-                              child: Text(b.$1),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) bookNotifier.value = v;
-                    },
-                  ),
-                ),
-                const SizedBox(height: 10),
                 TextField(
                   controller: chapterCtrl,
-                  decoration: const InputDecoration(labelText: 'Chapter'),
+                  decoration:
+                      const InputDecoration(labelText: 'Topic / Chapter'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -168,7 +365,7 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                       child: TextField(
                         controller: narratorCtrl,
                         decoration:
-                            const InputDecoration(labelText: 'Narrator *'),
+                            const InputDecoration(labelText: 'Narrator'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -176,7 +373,7 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                       child: TextField(
                         controller: refCtrl,
                         decoration: const InputDecoration(
-                            labelText: 'Reference (e.g. Bukhari 1) *'),
+                            labelText: 'Reference *'),
                       ),
                     ),
                   ],
@@ -187,9 +384,6 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                   value: showOnHome,
                   onChanged: (v) => setModalState(() => showOnHome = v),
                   title: const Text('Show on Home Front Page'),
-                  subtitle: const Text(
-                    'Features this Hadith in the Home Hadith of the Day card',
-                  ),
                 ),
                 const SizedBox(height: 12),
                 FilledButton(
@@ -201,7 +395,7 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                     }
                     final item = Hadith(
                       hadithId: existing?.hadithId ?? const Uuid().v4(),
-                      bookName: bookNotifier.value,
+                      bookName: 'General',
                       chapter: chapterCtrl.text.trim(),
                       arabicText: arabicCtrl.text.trim(),
                       englishText: englishCtrl.text.trim(),
@@ -224,7 +418,7 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
     );
     if (saved == true) {
       ref.invalidate(homeHadithProvider);
-      await _loadHadiths();
+      await _loadAll();
     }
   }
 
@@ -238,17 +432,17 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
       backgroundColor: AppColors.canvas,
       floatingActionButton: isAdmin
           ? FloatingActionButton.extended(
-              onPressed: () => _openEditorSheet(),
+              onPressed: _openAddDialog,
               backgroundColor: AppColors.primarySage,
               foregroundColor: Colors.white,
               icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Hadith'),
+              label: const Text('Add Book / Hadith'),
             )
           : null,
       body: Column(
         children: [
           EmeraldMosqueHeader(
-            minHeight: 110,
+            minHeight: 112,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 8, 12, 16),
               child: Row(
@@ -260,7 +454,7 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                   ),
                   const Expanded(
                     child: Text(
-                      'Hadith Book',
+                      'Hadith & Books',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 20,
@@ -268,304 +462,311 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                       ),
                     ),
                   ),
-                  if (isAdmin)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Text(
-                        'Admin Editor',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
           ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 90),
-              children: [
-                // Featured Collection Banner
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF2B2217), Color(0xFF473725)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.auto_stories_rounded,
-                        color: Color(0xFFE7C77C),
-                        size: 40,
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'صحيح البخاري • Sahih Collections',
-                              style: TextStyle(
-                                color: Color(0xFFF6E3AF),
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              isAdmin
-                                  ? 'Tap "Feature Home" on any Hadith to pin it on the Home front page.'
-                                  : 'Authentic Hadiths verified & curated by Smart Masjid admins.',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+          // 2 Partitions: Hadith Books (PDF) vs Hadiths
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(
+                  value: 0,
+                  icon: Icon(Icons.menu_book_rounded, size: 18),
+                  label: Text('Hadith Books'),
                 ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Book Categories',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                    color: AppColors.textPrimary,
-                  ),
+                ButtonSegment(
+                  value: 1,
+                  icon: Icon(Icons.auto_stories_rounded, size: 18),
+                  label: Text('Hadiths'),
                 ),
-                const SizedBox(height: 10),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _books.length - 1,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                    childAspectRatio: 1.0,
-                  ),
-                  itemBuilder: (_, idx) {
-                    final b = _books[idx + 1];
-                    final selected = _selectedBook == b.$1;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () {
-                        setState(() {
-                          _selectedBook =
-                              _selectedBook == b.$1 ? 'All' : b.$1;
-                        });
-                        _loadHadiths();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? AppColors.softContainer
-                              : AppColors.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: selected
-                                ? AppColors.primarySage
-                                : AppColors.softBorder,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(b.$3, color: AppColors.primarySage, size: 28),
-                            const SizedBox(height: 8),
-                            Text(
-                              b.$1,
-                              maxLines: 2,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Text(
-                      _selectedBook == 'All' ? 'All Hadiths' : _selectedBook,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (_selectedBook != 'All')
-                      TextButton(
-                        onPressed: () {
-                          setState(() => _selectedBook = 'All');
-                          _loadHadiths();
-                        },
-                        child: const Text('Show All'),
-                      ),
-                  ],
-                ),
-                if (_loading)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (_hadiths.isEmpty)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text(
-                        'No Hadiths added in this category yet.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  )
-                else
-                  for (final h in _hadiths)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: h.showOnHome
-                              ? AppColors.primarySage
-                              : AppColors.softBorder,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.softMintTint,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  h.referenceCode,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primaryDeep,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              if (h.showOnHome)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.verifiedBg,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: const Text(
-                                    'Featured on Home',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.verifiedGreen,
-                                    ),
-                                  ),
-                                ),
-                              const Spacer(),
-                              if (isAdmin)
-                                PopupMenuButton<String>(
-                                  onSelected: (v) {
-                                    if (v == 'home') _setAsHomeHadith(h);
-                                    if (v == 'edit') _openEditorSheet(existing: h);
-                                    if (v == 'delete') _deleteHadith(h);
-                                  },
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(
-                                      value: 'home',
-                                      child: Text('Show on Home Front Page'),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'edit',
-                                      child: Text('Edit Hadith'),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'delete',
-                                      child: Text('Delete Hadith'),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            h.arabicText,
-                            textDirection: TextDirection.rtl,
-                            style: const TextStyle(
-                              fontSize: 19,
-                              height: 1.6,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primaryDeep,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            lang == 'ur' && h.urduText.isNotEmpty
-                                ? h.urduText
-                                : lang == 'hi' && h.hindiText.isNotEmpty
-                                    ? h.hindiText
-                                    : h.englishText,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Narrated by ${h.narrator}  •  ${h.bookName}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
               ],
+              selected: {_partition},
+              onSelectionChanged: (s) => setState(() => _partition = s.first),
             ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _partition == 0
+                    ? _buildBooksPartition(isAdmin)
+                    : _buildHadithsPartition(isAdmin, lang),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildBooksPartition(bool isAdmin) {
+    if (_books.isEmpty) {
+      return const Center(
+        child: Text(
+          'No Hadith Books uploaded yet.',
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 90),
+      itemCount: _books.length,
+      itemBuilder: (_, i) {
+        final b = _books[i];
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.softBorder),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => BookReaderScreen(book: b)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      width: 66,
+                      height: 92,
+                      color: AppColors.softMintTint,
+                      child: b.coverUrl != null && b.coverUrl!.isNotEmpty
+                          ? Image.network(
+                              b.coverUrl!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                Icons.menu_book_rounded,
+                                color: AppColors.primarySage,
+                                size: 32,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.menu_book_rounded,
+                              color: AppColors.primarySage,
+                              size: 32,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          b.title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15.5,
+                          ),
+                        ),
+                        if (b.description.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            b.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.softContainer,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                b.totalPages > 0
+                                    ? '${b.totalPages} Pages • Swipe Reader'
+                                    : 'Swipe Reader',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primaryDeep,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            if (isAdmin)
+                              IconButton(
+                                tooltip: 'Delete Book',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: AppColors.unlistedRed,
+                                ),
+                                onPressed: () async {
+                                  await ref
+                                      .read(repositoryProvider)
+                                      .deleteHadithBook(b.bookId);
+                                  ref.invalidate(hadithBooksProvider);
+                                  await _loadAll();
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHadithsPartition(bool isAdmin, String lang) {
+    if (_hadiths.isEmpty) {
+      return const Center(
+        child: Text(
+          'No individual Hadiths added yet.',
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 90),
+      itemCount: _hadiths.length,
+      itemBuilder: (_, i) {
+        final h = _hadiths[i];
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: h.showOnHome ? AppColors.primarySage : AppColors.softBorder,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.softMintTint,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      h.referenceCode,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryDeep,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (h.showOnHome)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.verifiedBg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text(
+                        'Featured on Home',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.verifiedGreen,
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  if (isAdmin)
+                    PopupMenuButton<String>(
+                      onSelected: (v) async {
+                        final repo = ref.read(repositoryProvider);
+                        if (v == 'home') {
+                          await repo.setHomeHadith(h.hadithId);
+                          ref.invalidate(homeHadithProvider);
+                          await _loadAll();
+                        } else if (v == 'edit') {
+                          await _openHadithEditorSheet(existing: h);
+                        } else if (v == 'delete') {
+                          await repo.deleteHadith(h.hadithId);
+                          ref.invalidate(homeHadithProvider);
+                          await _loadAll();
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'home',
+                          child: Text('Show on Home Front Page'),
+                        ),
+                        PopupMenuItem(
+                          value: 'edit',
+                          child: Text('Edit Hadith'),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Delete Hadith'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                h.arabicText,
+                textDirection: TextDirection.rtl,
+                style: const TextStyle(
+                  fontSize: 19,
+                  height: 1.6,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primaryDeep,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                lang == 'ur' && h.urduText.isNotEmpty
+                    ? h.urduText
+                    : lang == 'hi' && h.hindiText.isNotEmpty
+                        ? h.hindiText
+                        : h.englishText,
+                style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+              ),
+              if (h.narrator.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Narrated by ${h.narrator}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }

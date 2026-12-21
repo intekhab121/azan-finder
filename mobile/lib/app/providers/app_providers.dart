@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -37,7 +38,9 @@ class AppSessionState {
   final bool permissionsPrompted;
   final String cityName;
   final Locale locale;
+  final String timeFormatMode; // 'system' | '12h' | '24h'
   final bool use24Hour;
+  final Map<String, PrayerAlertSoundMode> prayerModes;
   final double latitude;
   final double longitude;
   final bool gpsPermissionDenied;
@@ -54,7 +57,9 @@ class AppSessionState {
     this.permissionsPrompted = false,
     this.cityName = 'Darbhanga',
     this.locale = const Locale('en'),
+    this.timeFormatMode = 'system',
     this.use24Hour = false,
+    this.prayerModes = const {},
     this.latitude = 26.1542,
     this.longitude = 85.8918,
     this.gpsPermissionDenied = false,
@@ -65,6 +70,12 @@ class AppSessionState {
     this.notificationPreferences = const NotificationPreferences(),
   });
 
+  bool resolveUse24Hour(BuildContext context) {
+    if (timeFormatMode == '24h') return true;
+    if (timeFormatMode == '12h') return false;
+    return MediaQuery.alwaysUse24HourFormatOf(context);
+  }
+
   AppSessionState copyWith({
     AppUser? user,
     bool clearUser = false,
@@ -73,7 +84,9 @@ class AppSessionState {
     bool? permissionsPrompted,
     String? cityName,
     Locale? locale,
+    String? timeFormatMode,
     bool? use24Hour,
+    Map<String, PrayerAlertSoundMode>? prayerModes,
     double? latitude,
     double? longitude,
     bool? gpsPermissionDenied,
@@ -91,7 +104,9 @@ class AppSessionState {
       permissionsPrompted: permissionsPrompted ?? this.permissionsPrompted,
       cityName: cityName ?? this.cityName,
       locale: locale ?? this.locale,
+      timeFormatMode: timeFormatMode ?? this.timeFormatMode,
       use24Hour: use24Hour ?? this.use24Hour,
+      prayerModes: prayerModes ?? this.prayerModes,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       gpsPermissionDenied: gpsPermissionDenied ?? this.gpsPermissionDenied,
@@ -123,12 +138,19 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
       final savedCity = prefs.getString('selected_city');
       final savedLat = prefs.getDouble('selected_lat');
       final savedLng = prefs.getDouble('selected_lng');
+      final loadedModes = <String, PrayerAlertSoundMode>{};
+      for (final key in ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'jumuah']) {
+        final raw = prefs.getString('prayer_mode_$key');
+        if (raw == 'vibrate') loadedModes[key] = PrayerAlertSoundMode.vibrate;
+        if (raw == 'silent') loadedModes[key] = PrayerAlertSoundMode.silent;
+      }
       state = state.copyWith(
         hasLoggedInOnce: loggedOnce,
         permissionsPrompted: permPrompted,
         cityName: savedCity ?? state.cityName,
         latitude: savedLat ?? state.latitude,
         longitude: savedLng ?? state.longitude,
+        prayerModes: loadedModes,
         isGuestBrowsing: loggedOnce,
       );
     } catch (_) {}
@@ -144,20 +166,11 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
           .getCurrentUser()
           .timeout(const Duration(seconds: 6), onTimeout: () => state.user);
       if (user == null) {
-        Masjid? previewMasjid = state.activeMasjid;
-        if (previewMasjid == null) {
-          try {
-            previewMasjid = await _repo
-                .getMasjidById('m_lal_1')
-                .timeout(const Duration(seconds: 5));
-          } catch (_) {}
-        }
         state = state.copyWith(
           clearUser: true,
           isLoading: false,
           followedMasjids: const [],
-          activeMasjid: previewMasjid,
-          clearActiveMasjid: previewMasjid == null,
+          clearActiveMasjid: true,
         );
         return;
       }
@@ -166,23 +179,23 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
       ActivePrayerSettings activeSettings = state.activePrayerSettings;
       NotificationPreferences prefs = state.notificationPreferences;
 
-      try {
-        followed = await _repo
+      await Future.wait([
+        _repo
             .getFollowedMasjids(user.uid)
-            .timeout(const Duration(seconds: 6));
-      } catch (_) {}
-
-      try {
-        activeSettings = await _repo
+            .timeout(const Duration(seconds: 6))
+            .then((v) => followed = v)
+            .catchError((_) => followed),
+        _repo
             .getActivePrayerSettings(user.uid)
-            .timeout(const Duration(seconds: 6));
-      } catch (_) {}
-
-      try {
-        prefs = await _repo
+            .timeout(const Duration(seconds: 6))
+            .then((v) => activeSettings = v)
+            .catchError((_) => activeSettings),
+        _repo
             .getNotificationPreferences(user.uid)
-            .timeout(const Duration(seconds: 6));
-      } catch (_) {}
+            .timeout(const Duration(seconds: 6))
+            .then((v) => prefs = v)
+            .catchError((_) => prefs),
+      ]);
 
       Masjid? activeMasjid = state.activeMasjid;
       if (activeSettings.activeMasjidId != null) {
@@ -201,17 +214,21 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
               activeMasjid: activeMasjid,
               settings: activeSettings,
               notificationPrefs: prefs,
+              prayerModes: state.prayerModes,
             )
             .timeout(const Duration(seconds: 4));
-      } catch (_) {
-        // Never block app UI if device notification plugin/timezone fails
-      }
+      } catch (_) {}
+
+      final tfMode = (user.timeFormat == '24h' || user.timeFormat == '12h')
+          ? user.timeFormat
+          : 'system';
 
       state = state.copyWith(
         user: user,
         isGuestBrowsing: false,
         locale: Locale(user.preferredLanguage),
-        use24Hour: user.timeFormat == '24h',
+        timeFormatMode: tfMode,
+        use24Hour: tfMode == '24h',
         followedMasjids: followed,
         activePrayerSettings: activeSettings,
         activeMasjid: activeMasjid,
@@ -241,9 +258,36 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
     await _repo.updateUserPreferences(preferredLanguage: locale.languageCode);
   }
 
-  Future<void> setTimeFormat(bool use24h) async {
-    state = state.copyWith(use24Hour: use24h);
-    await _repo.updateUserPreferences(timeFormat: use24h ? '24h' : '12h');
+  Future<void> setTimeFormatMode(String mode) async {
+    state = state.copyWith(
+      timeFormatMode: mode,
+      use24Hour: mode == '24h',
+    );
+    await _repo.updateUserPreferences(timeFormat: mode);
+  }
+
+  Future<void> cyclePrayerSoundMode(String prayerKey) async {
+    final current = state.prayerModes[prayerKey] ?? PrayerAlertSoundMode.sound;
+    final next = switch (current) {
+      PrayerAlertSoundMode.sound => PrayerAlertSoundMode.vibrate,
+      PrayerAlertSoundMode.vibrate => PrayerAlertSoundMode.silent,
+      PrayerAlertSoundMode.silent => PrayerAlertSoundMode.sound,
+    };
+    final updated = Map<String, PrayerAlertSoundMode>.from(state.prayerModes)
+      ..[prayerKey] = next;
+    state = state.copyWith(prayerModes: updated);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('prayer_mode_$prayerKey', next.name);
+    } catch (_) {}
+    try {
+      await _scheduler.syncActiveMosqueSchedule(
+        activeMasjid: state.activeMasjid,
+        settings: state.activePrayerSettings,
+        notificationPrefs: state.notificationPreferences,
+        prayerModes: updated,
+      );
+    } catch (_) {}
   }
 
   void setManualLocation(double lat, double lng, {bool gpsDenied = false}) {
@@ -260,12 +304,31 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
       throw StateError('Please sign in to follow mosques.');
     }
     final isFollowed = state.followedMasjids.any((m) => m.masjidId == masjidId);
+    final prev = state.followedMasjids;
     if (isFollowed) {
-      await _repo.unfollowMasjid(uid, masjidId);
+      state = state.copyWith(
+        followedMasjids:
+            prev.where((m) => m.masjidId != masjidId).toList(),
+      );
+      try {
+        await _repo.unfollowMasjid(uid, masjidId);
+      } catch (e) {
+        state = state.copyWith(followedMasjids: prev);
+        rethrow;
+      }
     } else {
-      await _repo.followMasjid(uid, masjidId);
+      final fetched = await _repo.getMasjidById(masjidId);
+      if (fetched != null) {
+        state = state.copyWith(followedMasjids: [fetched, ...prev]);
+      }
+      try {
+        await _repo.followMasjid(uid, masjidId);
+      } catch (e) {
+        state = state.copyWith(followedMasjids: prev);
+        rethrow;
+      }
     }
-    await refresh();
+    unawaited(refresh());
   }
 
   Future<void> switchActivePrayerMasjid({
@@ -278,23 +341,77 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
     if (uid == null) {
       throw StateError('Please sign in to configure prayer alerts.');
     }
-    await _repo.setActivePrayerMosque(
+    final prevSettings = state.activePrayerSettings;
+    final prevMasjid = state.activeMasjid;
+    final nextSettings = ActivePrayerSettings(
       uid: uid,
-      masjidId: masjidId,
+      activeMasjidId: masjidId,
       alertsEnabled: alertsEnabled,
       reminderOffsetsMinutes:
-          reminderOffsets ?? state.activePrayerSettings.reminderOffsetsMinutes,
-      enabledPrayers:
-          enabledPrayers ?? state.activePrayerSettings.enabledPrayers,
+          reminderOffsets ?? prevSettings.reminderOffsetsMinutes,
+      enabledPrayers: enabledPrayers ?? prevSettings.enabledPrayers,
     );
-    await refresh();
+    final localMatch = masjidId == null
+        ? null
+        : (state.followedMasjids
+                .where((m) => m.masjidId == masjidId)
+                .firstOrNull ??
+            (prevMasjid?.masjidId == masjidId ? prevMasjid : null));
+
+    // Optimistic update so button/toggle responds instantaneously without blank/lag
+    state = state.copyWith(
+      activePrayerSettings: nextSettings,
+      activeMasjid: localMatch,
+      clearActiveMasjid: masjidId == null,
+    );
+
+    try {
+      await _repo.setActivePrayerMosque(
+        uid: uid,
+        masjidId: masjidId,
+        alertsEnabled: alertsEnabled,
+        reminderOffsetsMinutes: nextSettings.reminderOffsetsMinutes,
+        enabledPrayers: nextSettings.enabledPrayers,
+      );
+      final resolvedMasjid = localMatch ??
+          (masjidId != null ? await _repo.getMasjidById(masjidId) : null);
+      if (resolvedMasjid != null) {
+        state = state.copyWith(activeMasjid: resolvedMasjid);
+      }
+      await _scheduler.syncActiveMosqueSchedule(
+        activeMasjid: resolvedMasjid,
+        settings: nextSettings,
+        notificationPrefs: state.notificationPreferences,
+        prayerModes: state.prayerModes,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        activePrayerSettings: prevSettings,
+        activeMasjid: prevMasjid,
+        clearActiveMasjid: prevMasjid == null,
+      );
+      rethrow;
+    }
   }
 
   Future<void> updateNotificationPrefs(NotificationPreferences prefs) async {
     final uid = state.user?.uid;
     if (uid == null) return;
-    await _repo.updateNotificationPreferences(uid, prefs);
-    await refresh();
+    final prev = state.notificationPreferences;
+    // Instant optimistic switch update
+    state = state.copyWith(notificationPreferences: prefs);
+    try {
+      await _repo.updateNotificationPreferences(uid, prefs);
+      await _scheduler.syncActiveMosqueSchedule(
+        activeMasjid: state.activeMasjid,
+        settings: state.activePrayerSettings,
+        notificationPrefs: prefs,
+        prayerModes: state.prayerModes,
+      );
+    } catch (e) {
+      state = state.copyWith(notificationPreferences: prev);
+      rethrow;
+    }
   }
 
   Future<void> signIn(String email, String password) async {
@@ -383,6 +500,14 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
 
 final homeHadithProvider = FutureProvider<Hadith?>((ref) async {
   return ref.watch(repositoryProvider).getHomeHadith();
+});
+
+final tasbihDuasProvider = FutureProvider<List<TasbihDua>>((ref) async {
+  return ref.watch(repositoryProvider).getTasbihDuas();
+});
+
+final hadithBooksProvider = FutureProvider<List<HadithBook>>((ref) async {
+  return ref.watch(repositoryProvider).getHadithBooks();
 });
 
 final appSessionProvider =

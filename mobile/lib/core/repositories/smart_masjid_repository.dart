@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import '../models/domain_models.dart';
 import '../utils/dedup_engine.dart';
 
@@ -34,6 +35,16 @@ abstract class SmartMasjidRepository {
     String? preferredLanguage,
     String? timeFormat,
   });
+  Future<void> updateUserProfile({
+    String? displayName,
+    String? avatarUrl,
+  });
+  Future<String> uploadMediaBytes({
+    required String bucket,
+    required String path,
+    required Uint8List bytes,
+    String contentType = 'image/jpeg',
+  });
 
   // Discovery & Search (Verified + Map Places Dedup + Fuzzy + Area Geocoding)
   Future<DedupOutput> searchMasjids({
@@ -43,12 +54,18 @@ abstract class SmartMasjidRepository {
     bool simulatePlacesUnavailable = false,
   });
   Future<GeoPlaceMatch?> geocodePlaceQuery(String query);
+  Future<List<GeoPlaceMatch>> autocompletePlaces(
+    String query, {
+    double? nearLat,
+    double? nearLng,
+  });
   Future<Masjid?> getMasjidById(String masjidId);
 
   // Mosque Registration & Admin
   Future<Masjid> registerMasjid({
     required String name,
     String? localName,
+    String? photoUrl,
     required String address,
     required String state,
     required String district,
@@ -60,6 +77,11 @@ abstract class SmartMasjidRepository {
     required String contactPhone,
     String? googlePlaceId,
     required PrayerTimings initialTimings,
+  });
+  Future<Masjid> updateMasjidMedia({
+    required String masjidId,
+    String? photoUrl,
+    List<String>? galleryUrls,
   });
   Future<List<Masjid>> getManagedMasjids(String uid);
   Future<PrayerTimings> updateTimetable({
@@ -105,15 +127,23 @@ abstract class SmartMasjidRepository {
 
   // Organizations & Foundations
   Future<List<Organization>> getOrganizations();
+  Future<List<Organization>> getManagedOrganizations(String uid);
   Future<Organization> registerOrganization({
     required String name,
     required String category,
     required String description,
+    String? logoUrl,
     required String address,
     required String city,
     required String state,
     required String contactEmail,
     required String contactPhone,
+  });
+  Future<Organization> updateOrganizationProfile({
+    required String organizationId,
+    String? logoUrl,
+    String? description,
+    String? contactPhone,
   });
   Future<Set<String>> getFollowedOrganizationIds(String uid);
   Future<void> toggleFollowOrganization(String uid, String organizationId);
@@ -126,12 +156,15 @@ abstract class SmartMasjidRepository {
     required String details,
   });
   Future<List<Masjid>> getPendingMasjids();
+  Future<List<Masjid>> getAllVerifiedMasjids();
   Future<List<Organization>> getPendingOrganizations();
   Future<List<DuplicateCandidateItem>> getDuplicateCandidates();
   Future<List<ReportTicket>> getOpenReports();
   Future<void> verifyMasjid(String masjidId, VerificationStatus decision);
+  Future<void> deleteMasjid(String masjidId);
   Future<void> verifyOrganization(String orgId, VerificationStatus decision);
   Future<void> resolveDuplicate(String candidateId, String resolution);
+  Future<void> resolveReport(String reportId, String action);
 
   // Hadith Book (Admin-only write, Public read, Home featured toggle)
   Future<List<Hadith>> getHadiths({String? bookName});
@@ -139,6 +172,16 @@ abstract class SmartMasjidRepository {
   Future<Hadith> upsertHadith(Hadith hadith);
   Future<void> setHomeHadith(String hadithId);
   Future<void> deleteHadith(String hadithId);
+
+  // Hadith & Islamic Books (PDF + Cover)
+  Future<List<HadithBook>> getHadithBooks();
+  Future<HadithBook> upsertHadithBook(HadithBook book);
+  Future<void> deleteHadithBook(String bookId);
+
+  // Tasbih Duas (Admin-managed swipeable Dua carousel)
+  Future<List<TasbihDua>> getTasbihDuas();
+  Future<TasbihDua> upsertTasbihDua(TasbihDua dua);
+  Future<void> deleteTasbihDua(String duaId);
 
   // Quran Reading Bookmarks
   Future<List<QuranBookmark>> getQuranBookmarks(String uid);

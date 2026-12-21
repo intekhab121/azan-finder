@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
+import '../config/maps_config.dart';
 import '../models/domain_models.dart';
 import '../utils/dedup_engine.dart';
 import '../utils/geo_utils.dart';
@@ -120,9 +122,12 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         throw StateError('Registration failed.');
       }
       if (res.session == null) {
-        throw EmailConfirmationRequiredException(
-          email.trim(),
-          'Account created! Please check your email inbox (${email.trim()}) and tap the confirmation link before signing in.',
+        // Trigger 0007 auto-confirmed email on insert -> sign in immediately!
+        await _withTlsRetry(
+          () => _client.auth.signInWithPassword(
+            email: email.trim(),
+            password: password,
+          ),
         );
       }
       return (await getCurrentUser()) ??
@@ -170,6 +175,40 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     }
     if (timeFormat != null) updates['time_format'] = timeFormat;
     await _client.from('users').update(updates).eq('uid', uid);
+  }
+
+  @override
+  Future<void> updateUserProfile({
+    String? displayName,
+    String? avatarUrl,
+  }) async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Sign in required.');
+    final updates = <String, dynamic>{
+      'updated_at': DateTime.now().toIso8601String(),
+    };
+    if (displayName != null && displayName.trim().isNotEmpty) {
+      updates['display_name'] = displayName.trim();
+    }
+    if (avatarUrl != null) {
+      updates['avatar_url'] = avatarUrl;
+    }
+    await _client.from('users').update(updates).eq('uid', uid);
+  }
+
+  @override
+  Future<String> uploadMediaBytes({
+    required String bucket,
+    required String path,
+    required Uint8List bytes,
+    String contentType = 'image/jpeg',
+  }) async {
+    await _client.storage.from(bucket).uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(contentType: contentType, upsert: true),
+        );
+    return _client.storage.from(bucket).getPublicUrl(path);
   }
 
   @override
@@ -284,33 +323,118 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
 
   @override
   Future<GeoPlaceMatch?> geocodePlaceQuery(String query) async {
+    final list = await autocompletePlaces(query);
+    return list.firstOrNull;
+  }
+
+  @override
+  Future<List<GeoPlaceMatch>> autocompletePlaces(
+    String query, {
+    double? nearLat,
+    double? nearLng,
+  }) async {
     final trimmed = query.trim();
-    if (trimmed.length < 2) return null;
+    if (trimmed.length < 2) return const [];
+    final results = <GeoPlaceMatch>[];
+
+    // 1. Optional Google Places Text Search if key is configured
+    if (MapsConfig.hasGoogleKey) {
+      try {
+        final uri = Uri.https(
+          'maps.googleapis.com',
+          '/maps/api/place/textsearch/json',
+          {
+            'query': trimmed,
+            if (nearLat != null && nearLng != null)
+              'location': '$nearLat,$nearLng',
+            'radius': '25000',
+            'key': MapsConfig.googleMapsApiKey,
+          },
+        );
+        final res = await http.get(uri).timeout(const Duration(seconds: 4));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          for (final item in (data['results'] as List? ?? const []).take(6)) {
+            final loc = item['geometry']?['location'] as Map?;
+            final lat = (loc?['lat'] as num?)?.toDouble();
+            final lng = (loc?['lng'] as num?)?.toDouble();
+            if (lat == null || lng == null) continue;
+            results.add(GeoPlaceMatch(
+              latitude: lat,
+              longitude: lng,
+              displayName: '${item['name'] ?? trimmed} • ${item['formatted_address'] ?? ''}',
+            ));
+          }
+          if (results.isNotEmpty) return results;
+        }
+      } catch (_) {}
+    }
+
+    // 2. Fast free Photon geocoder (great Indian city/masjid autocomplete)
+    try {
+      final uri = Uri.https('photon.komoot.io', '/api/', {
+        'q': trimmed,
+        'limit': '6',
+        if (nearLat != null) 'lat': nearLat.toString(),
+        if (nearLng != null) 'lon': nearLng.toString(),
+      });
+      final res = await http
+          .get(uri, headers: {'User-Agent': 'AzanFinderApp/1.0'})
+          .timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final json = jsonDecode(res.body) as Map<String, dynamic>;
+        final features = (json['features'] as List?) ?? const [];
+        for (final f in features) {
+          final coords = f['geometry']?['coordinates'] as List?;
+          final props = f['properties'] as Map<String, dynamic>? ?? const {};
+          if (coords == null || coords.length < 2) continue;
+          final lon = (coords[0] as num).toDouble();
+          final lat = (coords[1] as num).toDouble();
+          final parts = [
+            props['name'],
+            props['street'],
+            props['city'] ?? props['district'],
+            props['state'],
+          ].where((e) => e != null && e.toString().isNotEmpty).take(3).join(', ');
+          results.add(GeoPlaceMatch(
+            latitude: lat,
+            longitude: lon,
+            displayName: parts.isEmpty ? trimmed : parts,
+          ));
+        }
+        if (results.isNotEmpty) return results;
+      }
+    } catch (_) {}
+
+    // 3. Fallback Nominatim geocoder
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
         'q': trimmed,
         'format': 'json',
-        'limit': '1',
+        'limit': '4',
       });
-      final res = await http.get(
-        uri,
-        headers: {'User-Agent': 'AzanFinderApp/1.0 (smart-masjid-network)'},
-      ).timeout(const Duration(seconds: 2));
-      if (res.statusCode != 200) return null;
-      final list = jsonDecode(res.body) as List;
-      if (list.isEmpty) return null;
-      final first = list.first as Map<String, dynamic>;
-      final lat = double.tryParse((first['lat'] ?? '').toString());
-      final lon = double.tryParse((first['lon'] ?? '').toString());
-      if (lat == null || lon == null) return null;
-      return GeoPlaceMatch(
-        latitude: lat,
-        longitude: lon,
-        displayName: (first['display_name'] ?? trimmed).toString().split(',').take(2).join(', '),
-      );
-    } catch (_) {
-      return null;
-    }
+      final res = await http
+          .get(uri, headers: {'User-Agent': 'AzanFinderApp/1.0 (smart-masjid)'})
+          .timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final list = jsonDecode(res.body) as List;
+        for (final first in list) {
+          final lat = double.tryParse((first['lat'] ?? '').toString());
+          final lon = double.tryParse((first['lon'] ?? '').toString());
+          if (lat == null || lon == null) continue;
+          results.add(GeoPlaceMatch(
+            latitude: lat,
+            longitude: lon,
+            displayName: (first['display_name'] ?? trimmed)
+                .toString()
+                .split(',')
+                .take(3)
+                .join(', '),
+          ));
+        }
+      }
+    } catch (_) {}
+    return results;
   }
 
   Future<List<ExternalPlace>> _fetchNearbyOsmMasjids(
@@ -319,55 +443,150 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     String queryLower,
   ) async {
     final tileKey =
-        '${(lat * 50).round()}_${(lng * 50).round()}'; // ~2km tile cache
+        '${(lat * 40).round()}_${(lng * 40).round()}'; // ~2.5km tile cache
     final cached = _osmTileCache[tileKey];
-    List<ExternalPlace> places;
+    List<ExternalPlace> places = const [];
     if (cached != null &&
-        DateTime.now().difference(cached.fetchedAt).inMinutes < 15) {
+        DateTime.now().difference(cached.fetchedAt).inMinutes < 15 &&
+        cached.places.isNotEmpty) {
       places = cached.places;
     } else {
-      try {
+      final fetched = <String, ExternalPlace>{};
+
+      // A. Google Places Nearby Search when API key is configured
+      if (MapsConfig.hasGoogleKey) {
+        try {
+          final uri = Uri.https(
+            'maps.googleapis.com',
+            '/maps/api/place/nearbysearch/json',
+            {
+              'location': '$lat,$lng',
+              'radius': '8000',
+              'type': 'mosque',
+              'key': MapsConfig.googleMapsApiKey,
+            },
+          );
+          final res = await http.get(uri).timeout(const Duration(seconds: 5));
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body) as Map<String, dynamic>;
+            for (final raw in (data['results'] as List? ?? const [])) {
+              final pid = (raw['place_id'] ?? '').toString();
+              final loc = raw['geometry']?['location'] as Map?;
+              final pLat = (loc?['lat'] as num?)?.toDouble();
+              final pLng = (loc?['lng'] as num?)?.toDouble();
+              if (pid.isEmpty || pLat == null || pLng == null) continue;
+              fetched[pid] = ExternalPlace(
+                googlePlaceId: pid,
+                name: (raw['name'] ?? 'Masjid').toString(),
+                address: (raw['vicinity'] ?? 'Nearby Masjid').toString(),
+                latitude: pLat,
+                longitude: pLng,
+              );
+            }
+          }
+        } catch (_) {}
+      }
+
+      // B. Multi-mirror Overpass catching all Indian mosque tags
+      if (fetched.isEmpty) {
         final overpass =
-            '[out:json][timeout:4];(node["amenity"="place_of_worship"]["religion"="muslim"](around:4000,$lat,$lng);way["amenity"="place_of_worship"]["religion"="muslim"](around:4000,$lat,$lng););out center 25;';
-        final res = await http
-            .post(
-              Uri.parse('https://overpass-api.de/api/interpreter'),
-              body: {'data': overpass},
-            )
-            .timeout(const Duration(seconds: 2));
-        if (res.statusCode != 200) return const [];
-        final json = jsonDecode(res.body) as Map<String, dynamic>;
-        final elements = (json['elements'] as List?) ?? const [];
-        places = elements
-            .map((raw) {
+            '[out:json][timeout:8];('
+            'node["amenity"="place_of_worship"]["religion"="muslim"](around:8000,$lat,$lng);'
+            'way["amenity"="place_of_worship"]["religion"="muslim"](around:8000,$lat,$lng);'
+            'node["building"="mosque"](around:8000,$lat,$lng);'
+            'way["building"="mosque"](around:8000,$lat,$lng);'
+            'node["amenity"="place_of_worship"]["name"~"masjid|mosque|masjeed|jama|eidgah|jamia",i](around:8000,$lat,$lng);'
+            'way["amenity"="place_of_worship"]["name"~"masjid|mosque|masjeed|jama|eidgah|jamia",i](around:8000,$lat,$lng);'
+            ');out center 45;';
+
+        const mirrors = [
+          'https://overpass-api.de/api/interpreter',
+          'https://overpass.kumi.systems/api/interpreter',
+          'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+        ];
+        for (final mirror in mirrors) {
+          try {
+            final res = await http
+                .post(Uri.parse(mirror), body: {'data': overpass})
+                .timeout(const Duration(seconds: 6));
+            if (res.statusCode != 200) continue;
+            final json = jsonDecode(res.body) as Map<String, dynamic>;
+            final elements = (json['elements'] as List?) ?? const [];
+            for (final raw in elements) {
               final el = raw as Map<String, dynamic>;
               final tags =
                   (el['tags'] as Map<String, dynamic>?) ?? const {};
               final center = el['center'] as Map<String, dynamic>?;
               final pLat = (el['lat'] ?? center?['lat'] ?? 0.0) as num;
               final pLng = (el['lon'] ?? center?['lon'] ?? 0.0) as num;
+              if (pLat == 0.0 || pLng == 0.0) continue;
+              final id = 'osm_${el['type']}_${el['id']}';
               final name = (tags['name'] ??
                       tags['name:en'] ??
+                      tags['name:hi'] ??
                       'Unlisted Local Masjid')
                   .toString();
               final addr = (tags['addr:full'] ??
                       tags['addr:street'] ??
+                      tags['addr:suburb'] ??
                       tags['addr:city'] ??
-                      'OpenStreetMap Location')
+                      'Map Location (Not Listed)')
                   .toString();
-              return ExternalPlace(
-                googlePlaceId: 'osm_${el['type']}_${el['id']}',
+              fetched[id] = ExternalPlace(
+                googlePlaceId: id,
                 name: name,
                 address: addr,
                 latitude: pLat.toDouble(),
                 longitude: pLng.toDouble(),
               );
-            })
-            .where((p) => p.latitude != 0.0)
-            .toList();
+            }
+            if (fetched.isNotEmpty) break;
+          } catch (_) {}
+        }
+
+        // C. Photon fallback searching "masjid" near coordinates
+        if (fetched.isEmpty) {
+          try {
+            final uri = Uri.https('photon.komoot.io', '/api/', {
+              'q': 'masjid',
+              'lat': lat.toString(),
+              'lon': lng.toString(),
+              'limit': '20',
+            });
+            final res = await http
+                .get(uri, headers: {'User-Agent': 'AzanFinderApp/1.0'})
+                .timeout(const Duration(seconds: 4));
+            if (res.statusCode == 200) {
+              final data = jsonDecode(res.body) as Map<String, dynamic>;
+              for (final f in (data['features'] as List? ?? const [])) {
+                final coords = f['geometry']?['coordinates'] as List?;
+                final props = f['properties'] as Map<String, dynamic>? ?? {};
+                if (coords == null || coords.length < 2) continue;
+                final pLng = (coords[0] as num).toDouble();
+                final pLat = (coords[1] as num).toDouble();
+                if (GeoUtils.haversineMeters(lat, lng, pLat, pLng) > 25000) {
+                  continue;
+                }
+                final id = 'photon_${props['osm_id'] ?? '${pLat}_$pLng'}';
+                fetched[id] = ExternalPlace(
+                  googlePlaceId: id,
+                  name: (props['name'] ?? 'Unlisted Masjid').toString(),
+                  address: [
+                    props['street'],
+                    props['city'] ?? props['district'],
+                  ].where((e) => e != null).join(', '),
+                  latitude: pLat,
+                  longitude: pLng,
+                );
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      places = fetched.values.toList();
+      if (places.isNotEmpty) {
         _osmTileCache[tileKey] = (fetchedAt: DateTime.now(), places: places);
-      } catch (_) {
-        return const [];
       }
     }
 
@@ -376,7 +595,8 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         .where(
           (p) =>
               p.name.toLowerCase().contains(queryLower) ||
-              p.address.toLowerCase().contains(queryLower),
+              p.address.toLowerCase().contains(queryLower) ||
+              DedupEngine.fuzzySearchScore(queryLower, p.name) >= 0.50,
         )
         .toList();
   }
@@ -396,6 +616,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   Future<Masjid> registerMasjid({
     required String name,
     String? localName,
+    String? photoUrl,
     required String address,
     required String state,
     required String district,
@@ -418,6 +639,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       'name': name.trim(),
       'name_normalized': name.trim().toLowerCase(),
       'local_name': localName?.trim(),
+      'photo_url': photoUrl,
       'address': address.trim(),
       'state': state.trim(),
       'district': district.trim(),
@@ -462,6 +684,26 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     });
 
     return (await getMasjidById(masjidId))!;
+  }
+
+  @override
+  Future<Masjid> updateMasjidMedia({
+    required String masjidId,
+    String? photoUrl,
+    List<String>? galleryUrls,
+  }) async {
+    final updates = <String, dynamic>{
+      'updated_at': DateTime.now().toIso8601String(),
+    };
+    if (photoUrl != null) updates['photo_url'] = photoUrl;
+    if (galleryUrls != null) updates['gallery_urls'] = galleryUrls;
+    final row = await _client
+        .from('masjids')
+        .update(updates)
+        .eq('masjid_id', masjidId)
+        .select('*, prayer_timings(*)')
+        .single();
+    return _masjidFromRow(row);
   }
 
   @override
@@ -729,10 +971,29 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<List<Organization>> getManagedOrganizations(String uid) async {
+    if (uid.isEmpty) return const [];
+    final rows = await _client
+        .from('organization_admins')
+        .select('organization_id, organizations(*)')
+        .eq('uid', uid)
+        .eq('is_active', true);
+    final result = <Organization>[];
+    for (final r in rows) {
+      final orgRaw = r['organizations'];
+      if (orgRaw is Map<String, dynamic>) {
+        result.add(_orgFromRow(orgRaw));
+      }
+    }
+    return result;
+  }
+
+  @override
   Future<Organization> registerOrganization({
     required String name,
     required String category,
     required String description,
+    String? logoUrl,
     required String address,
     required String city,
     required String state,
@@ -741,31 +1002,41 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   }) async {
     final uid = _client.auth.currentUser?.id;
     if (uid == null) throw StateError('Sign in required.');
-    final orgId = 'org_${_uuid.v4().substring(0, 8)}';
+    final row = await _withTlsRetry(
+      () => _client.rpc('register_organization_rpc', params: {
+        'p_name': name.trim(),
+        'p_category': category,
+        'p_description': description.trim(),
+        'p_address': address.trim(),
+        'p_city': city.trim(),
+        'p_state': state.trim(),
+        'p_contact_email': contactEmail.trim(),
+        'p_contact_phone': contactPhone.trim(),
+        'p_logo_url': logoUrl,
+      }),
+    );
+    return _orgFromRow(Map<String, dynamic>.from(row as Map));
+  }
+
+  @override
+  Future<Organization> updateOrganizationProfile({
+    required String organizationId,
+    String? logoUrl,
+    String? description,
+    String? contactPhone,
+  }) async {
+    final updates = <String, dynamic>{
+      'updated_at': DateTime.now().toIso8601String(),
+    };
+    if (logoUrl != null) updates['logo_url'] = logoUrl;
+    if (description != null) updates['description'] = description.trim();
+    if (contactPhone != null) updates['contact_phone'] = contactPhone.trim();
     final row = await _client
         .from('organizations')
-        .insert({
-          'organization_id': orgId,
-          'name': name.trim(),
-          'category': category,
-          'description': description.trim(),
-          'address': address.trim(),
-          'city': city.trim(),
-          'state': state.trim(),
-          'contact_email': contactEmail.trim(),
-          'contact_phone': contactPhone.trim(),
-          'verification_status': 'pending',
-        })
+        .update(updates)
+        .eq('organization_id', organizationId)
         .select()
         .single();
-
-    await _client.from('organization_verifications').insert({
-      'verification_id': 'ver_$orgId',
-      'organization_id': orgId,
-      'submitted_by_uid': uid,
-      'status': 'pending',
-    });
-
     return _orgFromRow(row);
   }
 
@@ -833,6 +1104,17 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<List<Masjid>> getAllVerifiedMasjids() async {
+    final rows = await _client
+        .from('masjids')
+        .select('*, prayer_timings(*)')
+        .eq('verification_status', 'verified')
+        .order('created_at', ascending: false)
+        .limit(80);
+    return rows.map(_masjidFromRow).toList();
+  }
+
+  @override
   Future<List<Organization>> getPendingOrganizations() async {
     final rows = await _client
         .from('organizations')
@@ -863,10 +1145,16 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
 
   @override
   Future<List<ReportTicket>> getOpenReports() async {
+    final cutoff =
+        DateTime.now().subtract(const Duration(days: 7)).toIso8601String();
+    try {
+      await _client.from('reports').delete().lt('created_at', cutoff);
+    } catch (_) {}
     final rows = await _client
         .from('reports')
         .select()
         .eq('status', 'open')
+        .gte('created_at', cutoff)
         .order('created_at', ascending: false);
     return rows
         .map(
@@ -894,6 +1182,15 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<void> deleteMasjid(String masjidId) async {
+    await _client.rpc('super_admin_review_entity', params: {
+      'p_entity_type': 'masjid',
+      'p_target_id': masjidId,
+      'p_decision': 'deleted',
+    });
+  }
+
+  @override
   Future<void> verifyOrganization(
     String orgId,
     VerificationStatus decision,
@@ -911,6 +1208,14 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       'p_entity_type': 'duplicate',
       'p_target_id': candidateId,
       'p_decision': resolution,
+    });
+  }
+
+  @override
+  Future<void> resolveReport(String reportId, String action) async {
+    await _client.rpc('admin_resolve_report', params: {
+      'p_report_id': reportId,
+      'p_action': action,
     });
   }
 
@@ -1017,11 +1322,86 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         .eq('bookmark_id', bookmarkId);
   }
 
+  @override
+  Future<List<HadithBook>> getHadithBooks() async {
+    final rows = await _withTlsRetry(
+      () => _client
+          .from('hadith_books')
+          .select()
+          .order('created_at', ascending: false),
+    );
+    return [for (final r in rows) HadithBook.fromMap(r)];
+  }
+
+  @override
+  Future<HadithBook> upsertHadithBook(HadithBook book) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add Hadith Books.');
+    }
+    final res = await _client
+        .from('hadith_books')
+        .upsert({
+          ...book.toMap(),
+          'created_by_uid': user!.uid,
+        }, onConflict: 'book_id')
+        .select()
+        .single();
+    return HadithBook.fromMap(res);
+  }
+
+  @override
+  Future<void> deleteHadithBook(String bookId) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete Hadith Books.');
+    }
+    await _client.from('hadith_books').delete().eq('book_id', bookId);
+  }
+
+  @override
+  Future<List<TasbihDua>> getTasbihDuas() async {
+    final rows = await _withTlsRetry(
+      () => _client
+          .from('tasbih_duas')
+          .select()
+          .order('sort_order', ascending: true),
+    );
+    return [for (final r in rows) TasbihDua.fromMap(r)];
+  }
+
+  @override
+  Future<TasbihDua> upsertTasbihDua(TasbihDua dua) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add Duas.');
+    }
+    final res = await _client
+        .from('tasbih_duas')
+        .upsert({
+          ...dua.toMap(),
+          'created_by_uid': user!.uid,
+        }, onConflict: 'dua_id')
+        .select()
+        .single();
+    return TasbihDua.fromMap(res);
+  }
+
+  @override
+  Future<void> deleteTasbihDua(String duaId) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete Duas.');
+    }
+    await _client.from('tasbih_duas').delete().eq('dua_id', duaId);
+  }
+
   AppUser _userFromRow(Map<String, dynamic> r) => AppUser.fromMap({
         'uid': r['uid'],
         'displayName': r['display_name'],
         'email': r['email'],
         'phoneNumber': r['phone_number'],
+        'avatarUrl': r['avatar_url'],
         'role': r['role'],
         'preferredLanguage': r['preferred_language'],
         'timeFormat': r['time_format'],
@@ -1041,6 +1421,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       'name': r['name'],
       'localName': r['local_name'],
       'photoUrl': r['photo_url'],
+      'galleryUrls': (r['gallery_urls'] as List?)?.cast<String>() ?? const [],
       'address': r['address'],
       'state': r['state'],
       'district': r['district'],
