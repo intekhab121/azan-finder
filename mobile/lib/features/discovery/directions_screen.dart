@@ -60,32 +60,79 @@ class _DirectionsScreenState extends ConsumerState<DirectionsScreen> {
     double dist = GeoUtils.haversineMeters(startLat, startLng, endLat, endLng);
     int? mins;
 
-    // Optional Google Directions API if key provided
+    // Optional Google Routes API v2 + Legacy Directions API if key provided
     if (MapsConfig.hasGoogleKey) {
       try {
-        final uri = Uri.https('maps.googleapis.com', '/maps/api/directions/json', {
-          'origin': '$startLat,$startLng',
-          'destination': '$endLat,$endLng',
-          'mode': 'driving',
-          'key': MapsConfig.googleMapsApiKey,
-        });
-        final res = await http.get(uri).timeout(const Duration(seconds: 6));
+        final uri =
+            Uri.https('routes.googleapis.com', '/directions/v2:computeRoutes');
+        final res = await http
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Goog-Api-Key': MapsConfig.googleMapsApiKey,
+                'X-Goog-FieldMask':
+                    'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline',
+              },
+              body: jsonEncode({
+                'origin': {
+                  'location': {
+                    'latLng': {'latitude': startLat, 'longitude': startLng},
+                  },
+                },
+                'destination': {
+                  'location': {
+                    'latLng': {'latitude': endLat, 'longitude': endLng},
+                  },
+                },
+                'travelMode': 'DRIVE',
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
         if (res.statusCode == 200) {
-          final json = jsonDecode(res.body) as Map<String, dynamic>;
-          final routes = (json['routes'] as List?) ?? const [];
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final routes = (data['routes'] as List?) ?? const [];
           if (routes.isNotEmpty) {
-            final leg = routes.first['legs']?[0];
-            dist = ((leg?['distance']?['value'] as num?)?.toDouble()) ?? dist;
-            final sec = (leg?['duration']?['value'] as num?)?.toInt();
-            if (sec != null) mins = (sec / 60).ceil();
-            final encoded =
-                routes.first['overview_polyline']?['points'] as String?;
+            final route = routes.first as Map<String, dynamic>;
+            dist = (route['distanceMeters'] as num?)?.toDouble() ?? dist;
+            final durStr = (route['duration'] ?? '').toString();
+            final sec = int.tryParse(durStr.replaceAll('s', ''));
+            if (sec != null) mins = (sec / 60).ceil().clamp(1, 999);
+            final encoded = route['polyline']?['encodedPolyline'] as String?;
             if (encoded != null && encoded.isNotEmpty) {
               pts = _decodePolyline(encoded);
             }
           }
         }
       } catch (_) {}
+
+      if (mins == null) {
+        try {
+          final uri =
+              Uri.https('maps.googleapis.com', '/maps/api/directions/json', {
+            'origin': '$startLat,$startLng',
+            'destination': '$endLat,$endLng',
+            'mode': 'driving',
+            'key': MapsConfig.googleMapsApiKey,
+          });
+          final res = await http.get(uri).timeout(const Duration(seconds: 5));
+          if (res.statusCode == 200) {
+            final json = jsonDecode(res.body) as Map<String, dynamic>;
+            final routes = (json['routes'] as List?) ?? const [];
+            if (routes.isNotEmpty) {
+              final leg = routes.first['legs']?[0];
+              dist = ((leg?['distance']?['value'] as num?)?.toDouble()) ?? dist;
+              final sec = (leg?['duration']?['value'] as num?)?.toInt();
+              if (sec != null) mins = (sec / 60).ceil();
+              final encoded =
+                  routes.first['overview_polyline']?['points'] as String?;
+              if (encoded != null && encoded.isNotEmpty) {
+                pts = _decodePolyline(encoded);
+              }
+            }
+          }
+        } catch (_) {}
+      }
     }
 
     // Free OSRM road route fallback

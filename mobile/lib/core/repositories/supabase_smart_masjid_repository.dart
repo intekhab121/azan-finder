@@ -337,8 +337,51 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     if (trimmed.length < 2) return const [];
     final results = <GeoPlaceMatch>[];
 
-    // 1. Optional Google Places Text Search if key is configured
+    // 1. Google Places API (New) Text Search + Legacy fallback if key is configured
     if (MapsConfig.hasGoogleKey) {
+      try {
+        final uri = Uri.https('places.googleapis.com', '/v1/places:searchText');
+        final res = await http
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Goog-Api-Key': MapsConfig.googleMapsApiKey,
+                'X-Goog-FieldMask':
+                    'places.id,places.displayName,places.formattedAddress,places.location',
+              },
+              body: jsonEncode({
+                'textQuery': trimmed,
+                'maxResultCount': 8,
+                if (nearLat != null && nearLng != null)
+                  'locationBias': {
+                    'circle': {
+                      'center': {'latitude': nearLat, 'longitude': nearLng},
+                      'radius': 25000.0,
+                    },
+                  },
+              }),
+            )
+            .timeout(const Duration(seconds: 5));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          for (final item in (data['places'] as List? ?? const [])) {
+            final loc = item['location'] as Map?;
+            final lat = (loc?['latitude'] as num?)?.toDouble();
+            final lng = (loc?['longitude'] as num?)?.toDouble();
+            if (lat == null || lng == null) continue;
+            final name = item['displayName']?['text'] ?? trimmed;
+            final addr = item['formattedAddress'] ?? '';
+            results.add(GeoPlaceMatch(
+              latitude: lat,
+              longitude: lng,
+              displayName: addr.toString().isNotEmpty ? '$name • $addr' : '$name',
+            ));
+          }
+          if (results.isNotEmpty) return results;
+        }
+      } catch (_) {}
+
       try {
         final uri = Uri.https(
           'maps.googleapis.com',
@@ -453,51 +496,97 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     } else {
       final fetched = <String, ExternalPlace>{};
 
-      // A. Google Places Nearby Search when API key is configured
+      // A. Google Places API (New) Nearby Search + Legacy fallback when key is configured
       if (MapsConfig.hasGoogleKey) {
         try {
-          final uri = Uri.https(
-            'maps.googleapis.com',
-            '/maps/api/place/nearbysearch/json',
-            {
-              'location': '$lat,$lng',
-              'radius': '8000',
-              'type': 'mosque',
-              'key': MapsConfig.googleMapsApiKey,
-            },
-          );
-          final res = await http.get(uri).timeout(const Duration(seconds: 5));
+          final uri =
+              Uri.https('places.googleapis.com', '/v1/places:searchNearby');
+          final res = await http
+              .post(
+                uri,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Goog-Api-Key': MapsConfig.googleMapsApiKey,
+                  'X-Goog-FieldMask':
+                      'places.id,places.displayName,places.formattedAddress,places.location',
+                },
+                body: jsonEncode({
+                  'includedTypes': ['mosque'],
+                  'maxResultCount': 20,
+                  'locationRestriction': {
+                    'circle': {
+                      'center': {'latitude': lat, 'longitude': lng},
+                      'radius': 10000.0,
+                    },
+                  },
+                }),
+              )
+              .timeout(const Duration(seconds: 6));
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body) as Map<String, dynamic>;
-            for (final raw in (data['results'] as List? ?? const [])) {
-              final pid = (raw['place_id'] ?? '').toString();
-              final loc = raw['geometry']?['location'] as Map?;
-              final pLat = (loc?['lat'] as num?)?.toDouble();
-              final pLng = (loc?['lng'] as num?)?.toDouble();
+            for (final raw in (data['places'] as List? ?? const [])) {
+              final pid = (raw['id'] ?? '').toString();
+              final loc = raw['location'] as Map?;
+              final pLat = (loc?['latitude'] as num?)?.toDouble();
+              final pLng = (loc?['longitude'] as num?)?.toDouble();
               if (pid.isEmpty || pLat == null || pLng == null) continue;
               fetched[pid] = ExternalPlace(
                 googlePlaceId: pid,
-                name: (raw['name'] ?? 'Masjid').toString(),
-                address: (raw['vicinity'] ?? 'Nearby Masjid').toString(),
+                name: (raw['displayName']?['text'] ?? 'Masjid').toString(),
+                address:
+                    (raw['formattedAddress'] ?? 'Nearby Masjid').toString(),
                 latitude: pLat,
                 longitude: pLng,
               );
             }
           }
         } catch (_) {}
+
+        if (fetched.isEmpty) {
+          try {
+            final uri = Uri.https(
+              'maps.googleapis.com',
+              '/maps/api/place/nearbysearch/json',
+              {
+                'location': '$lat,$lng',
+                'radius': '10000',
+                'type': 'mosque',
+                'key': MapsConfig.googleMapsApiKey,
+              },
+            );
+            final res = await http.get(uri).timeout(const Duration(seconds: 5));
+            if (res.statusCode == 200) {
+              final data = jsonDecode(res.body) as Map<String, dynamic>;
+              for (final raw in (data['results'] as List? ?? const [])) {
+                final pid = (raw['place_id'] ?? '').toString();
+                final loc = raw['geometry']?['location'] as Map?;
+                final pLat = (loc?['lat'] as num?)?.toDouble();
+                final pLng = (loc?['lng'] as num?)?.toDouble();
+                if (pid.isEmpty || pLat == null || pLng == null) continue;
+                fetched[pid] = ExternalPlace(
+                  googlePlaceId: pid,
+                  name: (raw['name'] ?? 'Masjid').toString(),
+                  address: (raw['vicinity'] ?? 'Nearby Masjid').toString(),
+                  latitude: pLat,
+                  longitude: pLng,
+                );
+              }
+            }
+          } catch (_) {}
+        }
       }
 
-      // B. Multi-mirror Overpass catching all Indian mosque tags
-      if (fetched.isEmpty) {
+      // B. Multi-mirror Overpass + Photon merged together so Indian cities show full local mosques even without Billing
+      if (fetched.length < 10) {
         final overpass =
-            '[out:json][timeout:8];('
-            'node["amenity"="place_of_worship"]["religion"="muslim"](around:8000,$lat,$lng);'
-            'way["amenity"="place_of_worship"]["religion"="muslim"](around:8000,$lat,$lng);'
-            'node["building"="mosque"](around:8000,$lat,$lng);'
-            'way["building"="mosque"](around:8000,$lat,$lng);'
-            'node["amenity"="place_of_worship"]["name"~"masjid|mosque|masjeed|jama|eidgah|jamia",i](around:8000,$lat,$lng);'
-            'way["amenity"="place_of_worship"]["name"~"masjid|mosque|masjeed|jama|eidgah|jamia",i](around:8000,$lat,$lng);'
-            ');out center 45;';
+            '[out:json][timeout:10];('
+            'node["amenity"="place_of_worship"]["religion"="muslim"](around:15000,$lat,$lng);'
+            'way["amenity"="place_of_worship"]["religion"="muslim"](around:15000,$lat,$lng);'
+            'node["building"="mosque"](around:15000,$lat,$lng);'
+            'way["building"="mosque"](around:15000,$lat,$lng);'
+            'node["amenity"="place_of_worship"]["name"~"masjid|mosque|masjeed|jama|eidgah|jamia",i](around:15000,$lat,$lng);'
+            'way["amenity"="place_of_worship"]["name"~"masjid|mosque|masjeed|jama|eidgah|jamia",i](around:15000,$lat,$lng);'
+            ');out center 60;';
 
         const mirrors = [
           'https://overpass-api.de/api/interpreter',
@@ -507,11 +596,19 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         for (final mirror in mirrors) {
           try {
             final res = await http
-                .post(Uri.parse(mirror), body: {'data': overpass})
-                .timeout(const Duration(seconds: 6));
+                .post(
+                  Uri.parse(mirror),
+                  headers: const {
+                    'User-Agent': 'AzanFinderApp/1.0 (https://smartmasjid.app)',
+                    'Accept': 'application/json',
+                  },
+                  body: {'data': overpass},
+                )
+                .timeout(const Duration(seconds: 7));
             if (res.statusCode != 200) continue;
             final json = jsonDecode(res.body) as Map<String, dynamic>;
             final elements = (json['elements'] as List?) ?? const [];
+            var addedOsm = false;
             for (final raw in elements) {
               final el = raw as Map<String, dynamic>;
               final tags =
@@ -532,30 +629,34 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
                       tags['addr:city'] ??
                       'Map Location (Not Listed)')
                   .toString();
-              fetched[id] = ExternalPlace(
-                googlePlaceId: id,
-                name: name,
-                address: addr,
-                latitude: pLat.toDouble(),
-                longitude: pLng.toDouble(),
+              fetched.putIfAbsent(
+                id,
+                () => ExternalPlace(
+                  googlePlaceId: id,
+                  name: name,
+                  address: addr,
+                  latitude: pLat.toDouble(),
+                  longitude: pLng.toDouble(),
+                ),
               );
+              addedOsm = true;
             }
-            if (fetched.isNotEmpty) break;
+            if (addedOsm) break;
           } catch (_) {}
         }
 
-        // C. Photon fallback searching "masjid" near coordinates
-        if (fetched.isEmpty) {
+        // C. Also query Photon for nearby "masjid" & "mosque" entries (catches towns/villages missing amenity tags)
+        for (final term in const ['masjid', 'mosque']) {
           try {
             final uri = Uri.https('photon.komoot.io', '/api/', {
-              'q': 'masjid',
+              'q': term,
               'lat': lat.toString(),
               'lon': lng.toString(),
-              'limit': '20',
+              'limit': '25',
             });
             final res = await http
-                .get(uri, headers: {'User-Agent': 'AzanFinderApp/1.0'})
-                .timeout(const Duration(seconds: 4));
+                .get(uri, headers: const {'User-Agent': 'AzanFinderApp/1.0'})
+                .timeout(const Duration(seconds: 5));
             if (res.statusCode == 200) {
               final data = jsonDecode(res.body) as Map<String, dynamic>;
               for (final f in (data['features'] as List? ?? const [])) {
@@ -567,16 +668,33 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
                 if (GeoUtils.haversineMeters(lat, lng, pLat, pLng) > 25000) {
                   continue;
                 }
+                final alreadyNear = fetched.values.any(
+                  (e) =>
+                      GeoUtils.haversineMeters(
+                        e.latitude,
+                        e.longitude,
+                        pLat,
+                        pLng,
+                      ) <
+                      60,
+                );
+                if (alreadyNear) continue;
                 final id = 'photon_${props['osm_id'] ?? '${pLat}_$pLng'}';
-                fetched[id] = ExternalPlace(
-                  googlePlaceId: id,
-                  name: (props['name'] ?? 'Unlisted Masjid').toString(),
-                  address: [
-                    props['street'],
-                    props['city'] ?? props['district'],
-                  ].where((e) => e != null).join(', '),
-                  latitude: pLat,
-                  longitude: pLng,
+                fetched.putIfAbsent(
+                  id,
+                  () => ExternalPlace(
+                    googlePlaceId: id,
+                    name: (props['name'] ?? 'Unlisted Masjid').toString(),
+                    address: [
+                      props['street'],
+                      props['city'] ?? props['district'],
+                      props['state'],
+                    ]
+                        .where((e) => e != null && e.toString().isNotEmpty)
+                        .join(', '),
+                    latitude: pLat,
+                    longitude: pLng,
+                  ),
                 );
               }
             }
