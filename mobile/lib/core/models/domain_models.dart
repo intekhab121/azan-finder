@@ -768,6 +768,7 @@ class HadithBook {
   final String bookId;
   final String title;
   final String description;
+  final String category; // 'hadith_book' | 'book'
   final String? coverUrl;
   final String pdfUrl;
   final int totalPages;
@@ -776,6 +777,7 @@ class HadithBook {
     required this.bookId,
     required this.title,
     this.description = '',
+    this.category = 'hadith_book',
     this.coverUrl,
     required this.pdfUrl,
     this.totalPages = 0,
@@ -786,6 +788,7 @@ class HadithBook {
       bookId: (map['book_id'] ?? map['bookId'] ?? '') as String,
       title: (map['title'] ?? '') as String,
       description: (map['description'] ?? '') as String,
+      category: (map['category'] ?? 'hadith_book') as String,
       coverUrl: (map['cover_url'] ?? map['coverUrl']) as String?,
       pdfUrl: (map['pdf_url'] ?? map['pdfUrl'] ?? '') as String,
       totalPages: (map['total_pages'] ?? map['totalPages'] ?? 0) as int,
@@ -796,6 +799,7 @@ class HadithBook {
         'book_id': bookId,
         'title': title,
         'description': description,
+        'category': category,
         'cover_url': coverUrl,
         'pdf_url': pdfUrl,
         'total_pages': totalPages,

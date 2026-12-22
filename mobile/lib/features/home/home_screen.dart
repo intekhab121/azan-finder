@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../../core/services/prayer_notification_scheduler.dart';
 import '../../core/utils/time_utils.dart';
 import '../../core/widgets/mosque_artwork.dart';
+import '../../core/widgets/status_badges.dart';
 import '../discovery/explore_screen.dart';
 import '../follow/my_masjids_screen.dart';
 import '../hadith/hadith_books_screen.dart';
@@ -120,14 +122,17 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(appSessionProvider);
-    final homeHadithAsync = ref.watch(homeHadithProvider);
     final activeMasjid = session.activeMasjid;
+    final activeSettings = session.activePrayerSettings;
     final timings = activeMasjid?.timings ?? _fallbackTimings;
     final next = TimeUtils.computeNextJamaat(timings);
     final use24h = session.resolveUse24Hour(context);
     final nextMode =
         session.prayerModes[next.prayerKey] ?? PrayerAlertSoundMode.sound;
-    final lang = session.locale.languageCode;
+    final todayRows = timings.rowsForDate(DateTime.now());
+    final selectedOffset = activeSettings.reminderOffsetsMinutes.isNotEmpty
+        ? activeSettings.reminderOffsetsMinutes.first
+        : 15;
 
     final gridItems = [
       (
@@ -192,7 +197,7 @@ class HomeScreen extends ConsumerWidget {
       ),
       (
         icon: Icons.auto_stories_rounded,
-        label: 'Hadith Book',
+        label: 'Books',
         onTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const HadithBooksScreen()),
@@ -379,124 +384,284 @@ class HomeScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Admin-controlled Hadith / Dua Front Page Card
-                homeHadithAsync.when(
-                  data: (hadith) {
-                    final arabic = hadith?.arabicText ?? 'رَبِّ زِدْنِي عِلْمًا';
-                    final translation = hadith == null
-                        ? 'My Lord, increase me in knowledge.'
-                        : (lang == 'ur' && hadith.urduText.isNotEmpty
-                            ? hadith.urduText
-                            : lang == 'hi' && hadith.hindiText.isNotEmpty
-                                ? hadith.hindiText
-                                : hadith.englishText);
-                    final refLabel =
-                        hadith?.referenceCode ?? 'Dua of the Day • Quran 20:114';
-
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const HadithBooksScreen()),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppColors.softMintTint,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppColors.softBorder),
-                        ),
-                        child: Column(
+                // Active Mosque 5-Prayer Timetable, Per-Prayer Sound/Mute & Reminder Dropdown
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.surface,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border:
-                                        Border.all(color: AppColors.softBorder),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
+                            MosqueThumbnail(
+                              photoUrl: activeMasjid?.photoUrl,
+                              size: 48,
+                              isVerified: activeMasjid?.isVerified ?? false,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
                                     children: [
-                                      const Icon(
-                                        Icons.auto_stories_rounded,
-                                        size: 14,
-                                        color: AppColors.primarySage,
+                                      Expanded(
+                                        child: Text(
+                                          activeMasjid?.name ??
+                                              'Local Reference Timings',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
                                       ),
-                                      const SizedBox(width: 5),
+                                      if (activeMasjid != null)
+                                        const VerificationDotBadge(
+                                          isVerified: true,
+                                        ),
+                                    ],
+                                  ),
+                                  Text(
+                                    activeMasjid?.address ??
+                                        'Pick an active mosque in My Masjids for alerts',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.softMintTint,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.softBorder),
+                          ),
+                          child: Column(
+                            children: [
+                              for (final row in todayRows)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 5),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 78,
+                                        child: Text(
+                                          row.label,
+                                          style: TextStyle(
+                                            fontWeight: row.key == next.prayerKey
+                                                ? FontWeight.w800
+                                                : FontWeight.w700,
+                                            fontSize: 13.5,
+                                            color: row.key == next.prayerKey
+                                                ? AppColors.primarySage
+                                                : AppColors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          'Adhan ${TimeUtils.formatTime(row.adhan, use24Hour: use24h)}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                      ),
                                       Text(
-                                        hadith != null
-                                            ? 'Hadith of the Day'
-                                            : 'Dua of the Day',
+                                        TimeUtils.formatTime(
+                                          row.jamaat,
+                                          use24Hour: use24h,
+                                        ),
                                         style: const TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5,
                                           color: AppColors.primaryDeep,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: () => ref
+                                            .read(appSessionProvider.notifier)
+                                            .cyclePrayerSoundMode(row.key),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(4),
+                                          child: Icon(
+                                            switch (session
+                                                    .prayerModes[row.key] ??
+                                                PrayerAlertSoundMode.sound) {
+                                              PrayerAlertSoundMode.sound =>
+                                                Icons.volume_up_rounded,
+                                              PrayerAlertSoundMode.vibrate =>
+                                                Icons.vibration_rounded,
+                                              PrayerAlertSoundMode.silent =>
+                                                Icons
+                                                    .notifications_off_outlined,
+                                            },
+                                            size: 19,
+                                            color: (session
+                                                        .prayerModes[row.key] ==
+                                                    PrayerAlertSoundMode.silent)
+                                                ? AppColors.unlistedRed
+                                                : AppColors.primarySage,
+                                          ),
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                const Spacer(),
-                                Text(
-                                  refLabel,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => activeMasjid != null
+                                    ? PrayerTimesScreen(masjid: activeMasjid)
+                                    : const MyMasjidsScreen(),
+                              ),
+                            ),
+                            child: Text(
+                              activeMasjid != null
+                                  ? 'Full Schedule & Calendar ->'
+                                  : 'Select Active Prayer Mosque ->',
+                            ),
+                          ),
+                        ),
+                        if (activeMasjid != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.softMintTint,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: AppColors.softBorder),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.alarm_rounded,
+                                  size: 18,
+                                  color: AppColors.primarySage,
+                                ),
+                                const SizedBox(width: 8),
+                                const Expanded(
+                                  child: Text(
+                                    'Reminder',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ),
+                                DropdownButton<int>(
+                                  value: const [30, 20, 15, 10, 0]
+                                          .contains(selectedOffset)
+                                      ? selectedOffset
+                                      : 15,
+                                  underline: const SizedBox.shrink(),
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
                                     color: AppColors.primarySage,
                                   ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                      value: 30,
+                                      child: Text('30 min before'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 20,
+                                      child: Text('20 min before'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 15,
+                                      child: Text('15 min before'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 10,
+                                      child: Text('10 min before'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 0,
+                                      child: Text('At Jamaat'),
+                                    ),
+                                  ],
+                                  onChanged: (val) {
+                                    if (val == null) return;
+                                    ref
+                                        .read(appSessionProvider.notifier)
+                                        .switchActivePrayerMasjid(
+                                          masjidId: activeMasjid.masjidId,
+                                          alertsEnabled: true,
+                                          reminderOffsets: [val],
+                                        );
+                                  },
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 12),
-                            Text(
-                              arabic,
-                              textAlign: TextAlign.center,
-                              textDirection: TextDirection.rtl,
-                              style: const TextStyle(
-                                fontSize: 21,
-                                height: 1.55,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primaryDeep,
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              TextButton.icon(
+                                onPressed: () => triggerTestPrayerAlarm(
+                                  masjidName: activeMasjid.name,
+                                  prayerLabel: next.prayerName,
+                                  jamaatDisplay: TimeUtils.formatTime(
+                                    next.jamaat24h,
+                                    use24Hour: use24h,
+                                  ),
+                                  soundMode: nextMode.name,
+                                ),
+                                icon: const Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Test Alarm'),
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              translation,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            if (hadith != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                '— ${hadith.narrator}',
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  color: AppColors.textSecondary,
-                                  fontWeight: FontWeight.w600,
+                              TextButton(
+                                onPressed: () => ref
+                                    .read(appSessionProvider.notifier)
+                                    .switchActivePrayerMasjid(
+                                      masjidId: activeSettings.alertsEnabled
+                                          ? null
+                                          : activeMasjid.masjidId,
+                                      alertsEnabled:
+                                          !activeSettings.alertsEnabled,
+                                    ),
+                                child: Text(
+                                  activeSettings.alertsEnabled
+                                      ? 'Turn Off Alerts'
+                                      : 'Enable Alerts',
                                 ),
                               ),
                             ],
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                  loading: () => const SizedBox(
-                    height: 110,
-                    child: Center(child: CircularProgressIndicator()),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                  error: (_, __) => const SizedBox.shrink(),
                 ),
                 const SizedBox(height: 16),
 

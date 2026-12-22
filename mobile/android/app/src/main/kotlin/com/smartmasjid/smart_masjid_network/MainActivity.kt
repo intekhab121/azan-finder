@@ -1,12 +1,20 @@
 package com.smartmasjid.smart_masjid_network
 
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -19,10 +27,12 @@ import kotlin.math.sin
 class MainActivity : FlutterActivity() {
     private val pdfChannel = "com.smartmasjid/pdf_renderer"
     private val soundChannel = "com.smartmasjid/tasbih_sound"
+    private val alarmChannel = "com.smartmasjid/prayer_alarm"
     private var tickSamples: ShortArray? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        PrayerAlarmReceiver.ensureChannels(applicationContext)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pdfChannel)
             .setMethodCallHandler { call, result ->
@@ -98,6 +108,119 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 } else {
                     result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, alarmChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "scheduleAlarm" -> {
+                        val id = call.argument<Int>("id") ?: 9001
+                        val triggerAtMs = (call.argument<Number>("triggerAtMs"))?.toLong() ?: 0L
+                        val title = call.argument<String>("title") ?: "Prayer Reminder"
+                        val body = call.argument<String>("body") ?: ""
+                        val masjidName = call.argument<String>("masjidName") ?: "Active Masjid"
+                        val prayerLabel = call.argument<String>("prayerLabel") ?: "Salah"
+                        val jamaatDisplay = call.argument<String>("jamaatDisplay") ?: ""
+                        val soundMode = call.argument<String>("soundMode") ?: "sound"
+                        if (triggerAtMs > System.currentTimeMillis()) {
+                            PrayerAlarmReceiver.scheduleNativeAlarm(
+                                context = applicationContext,
+                                id = id,
+                                triggerAtMs = triggerAtMs,
+                                title = title,
+                                body = body,
+                                masjidName = masjidName,
+                                prayerLabel = prayerLabel,
+                                jamaatDisplay = jamaatDisplay,
+                                soundMode = soundMode,
+                                persist = true
+                            )
+                        }
+                        result.success(true)
+                    }
+
+                    "cancelAllAlarms" -> {
+                        PrayerAlarmReceiver.cancelAllNativeAlarms(applicationContext)
+                        result.success(true)
+                    }
+
+                    "triggerTestAlarm" -> {
+                        val masjidName = call.argument<String>("masjidName") ?: "Active Masjid"
+                        val prayerLabel = call.argument<String>("prayerLabel") ?: "Fajr"
+                        val jamaatDisplay = call.argument<String>("jamaatDisplay") ?: "05:15 AM"
+                        val soundMode = call.argument<String>("soundMode") ?: "sound"
+                        val fullIntent = Intent(this, PrayerAlarmActivity::class.java).apply {
+                            putExtra("alarm_id", 9999)
+                            putExtra("title", "$prayerLabel Jamaat Alert Preview")
+                            putExtra("masjid_name", masjidName)
+                            putExtra("prayer_label", prayerLabel)
+                            putExtra("jamaat_display", jamaatDisplay)
+                            putExtra("sound_mode", soundMode)
+                        }
+                        startActivity(fullIntent)
+                        result.success(true)
+                    }
+
+                    "checkAlarmReadiness" -> {
+                        val alarmMgr = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        val exactOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            alarmMgr?.canScheduleExactAlarms() ?: false
+                        } else {
+                            true
+                        }
+                        val fullScreenOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            nm?.canUseFullScreenIntent() ?: false
+                        } else {
+                            true
+                        }
+                        val batteryOk = pm?.isIgnoringBatteryOptimizations(packageName) ?: true
+                        result.success(
+                            mapOf(
+                                "exactAlarm" to exactOk,
+                                "fullScreenIntent" to fullScreenOk,
+                                "batteryOptimized" to batteryOk
+                            )
+                        )
+                    }
+
+                    "openAlarmSettings" -> {
+                        val type = call.argument<String>("type") ?: "exact"
+                        try {
+                            val intent = when (type) {
+                                "fullscreen" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                    Intent(
+                                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                } else {
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                    }
+                                }
+                                "battery" -> Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:$packageName")
+                                )
+                                else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    Intent(
+                                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                } else {
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                                }
+                            }
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    else -> result.notImplemented()
                 }
             }
     }

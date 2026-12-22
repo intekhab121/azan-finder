@@ -4,6 +4,7 @@ import '../../app/l10n/app_localizations.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../../core/services/prayer_notification_scheduler.dart';
 import '../../core/utils/time_utils.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
@@ -245,38 +246,87 @@ class _MyMasjidsScreenState extends ConsumerState<MyMasjidsScreen> {
                     ),
                       if (activeSettings.alertsEnabled) ...[
                         const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          children: [30, 15, 10, 0].map((offset) {
-                            final selected = activeSettings
-                                .reminderOffsetsMinutes
-                                .contains(offset);
-                            return FilterChip(
-                              selected: selected,
-                              label: Text(
-                                offset == 0
-                                    ? 'At Jamaat'
-                                    : '${offset}m before',
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.softMintTint,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.softBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.alarm_rounded,
+                                size: 18,
+                                color: AppColors.primarySage,
                               ),
-                              onSelected: (val) {
-                                final current = [
-                                  ...activeSettings.reminderOffsetsMinutes,
-                                ];
-                                if (val && !current.contains(offset)) {
-                                  current.add(offset);
-                                } else if (!val && current.length > 1) {
-                                  current.remove(offset);
-                                }
-                                ref
-                                    .read(appSessionProvider.notifier)
-                                    .switchActivePrayerMasjid(
-                                      masjidId: activeMasjid.masjidId,
-                                      alertsEnabled: true,
-                                      reminderOffsets: current,
-                                    );
-                              },
-                            );
-                          }).toList(),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Alert Before Jamaat',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                              DropdownButton<int>(
+                                value: const [30, 20, 15, 10, 0].contains(
+                                  activeSettings.reminderOffsetsMinutes
+                                          .isNotEmpty
+                                      ? activeSettings
+                                          .reminderOffsetsMinutes.first
+                                      : 15,
+                                )
+                                    ? (activeSettings
+                                            .reminderOffsetsMinutes.isNotEmpty
+                                        ? activeSettings
+                                            .reminderOffsetsMinutes.first
+                                        : 15)
+                                    : 15,
+                                underline: const SizedBox.shrink(),
+                                icon: const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: AppColors.primarySage,
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 30,
+                                    child: Text('30 min before'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 20,
+                                    child: Text('20 min before'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 15,
+                                    child: Text('15 min before'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 10,
+                                    child: Text('10 min before'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 0,
+                                    child: Text('At Jamaat'),
+                                  ),
+                                ],
+                                onChanged: (val) {
+                                  if (val == null) return;
+                                  ref
+                                      .read(appSessionProvider.notifier)
+                                      .switchActivePrayerMasjid(
+                                        masjidId: activeMasjid.masjidId,
+                                        alertsEnabled: true,
+                                        reminderOffsets: [val],
+                                      );
+                                },
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 6),
                         Row(
@@ -290,6 +340,34 @@ class _MyMasjidsScreenState extends ConsumerState<MyMasjidsScreen> {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                            TextButton.icon(
+                              onPressed: () {
+                                final next = activeMasjid.timings != null
+                                    ? TimeUtils.computeNextJamaat(
+                                        activeMasjid.timings!)
+                                    : null;
+                                triggerTestPrayerAlarm(
+                                  masjidName: activeMasjid.name,
+                                  prayerLabel: next?.prayerName ?? 'Fajr',
+                                  jamaatDisplay: next != null
+                                      ? TimeUtils.formatTime(
+                                          next.jamaat24h,
+                                          use24Hour:
+                                              session.resolveUse24Hour(context),
+                                        )
+                                      : '05:15 AM',
+                                  soundMode: (session.prayerModes[
+                                              next?.prayerKey ?? 'fajr'] ??
+                                          PrayerAlertSoundMode.sound)
+                                      .name,
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.play_circle_outline_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Test'),
+                            ),
                             TextButton(
                               onPressed: () => ref
                                   .read(appSessionProvider.notifier)
@@ -297,7 +375,7 @@ class _MyMasjidsScreenState extends ConsumerState<MyMasjidsScreen> {
                                     masjidId: null,
                                     alertsEnabled: false,
                                   ),
-                              child: const Text('Turn Off Alerts'),
+                              child: const Text('Turn Off'),
                             ),
                           ],
                         ),

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../../core/utils/error_formatter.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
 import '../masjid/mosque_admin_dashboard.dart';
@@ -463,8 +464,7 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                       } catch (e) {
                         setLocal(() {
                           submitting = false;
-                          errorMsg =
-                              e.toString().replaceFirst('Bad state: ', '');
+                          errorMsg = ErrorFormatter.friendly(e);
                         });
                       }
                     },

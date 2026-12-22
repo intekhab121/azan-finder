@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/repositories/smart_masjid_repository.dart';
+import '../../core/utils/error_formatter.dart';
 import '../../core/widgets/mosque_artwork.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -67,7 +68,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Bad state: ', '');
+          _error = ErrorFormatter.friendly(e);
         });
       }
     } finally {

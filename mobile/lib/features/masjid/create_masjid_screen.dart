@@ -10,6 +10,8 @@ import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/repositories/smart_masjid_repository.dart';
+import '../../core/utils/error_formatter.dart';
+import '../../core/utils/time_utils.dart';
 import '../../core/widgets/mosque_artwork.dart';
 
 class CreateMasjidScreen extends ConsumerStatefulWidget {
@@ -305,7 +307,7 @@ class _CreateMasjidScreenState extends ConsumerState<CreateMasjidScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.unlistedRed,
-            content: Text(e.toString().replaceFirst('Bad state: ', '')),
+            content: Text(ErrorFormatter.friendly(e)),
           ),
         );
       }
@@ -635,7 +637,7 @@ class _CreateMasjidScreenState extends ConsumerState<CreateMasjidScreen> {
                   ),
                   const SizedBox(height: 18),
                   const Text(
-                    'Initial Jamaat Timings (24h HH:mm)',
+                    'Initial Jamaat Timings (Tap to Type with AM / PM)',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                   ),
                   const SizedBox(height: 8),
@@ -679,12 +681,155 @@ class _CreateMasjidScreenState extends ConsumerState<CreateMasjidScreen> {
     );
   }
 
+  Future<void> _pickPrayerTimeAmPm(
+    String label,
+    TextEditingController ctrl,
+  ) async {
+    final parsed = TimeUtils.parseHHmm(ctrl.text);
+    var isPm = parsed.hour >= 12;
+    final h12 = parsed.hour % 12 == 0 ? 12 : parsed.hour % 12;
+    final hCtrl = TextEditingController(text: h12.toString().padLeft(2, '0'));
+    final mCtrl =
+        TextEditingController(text: parsed.minute.toString().padLeft(2, '0'));
+    String? err;
+
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('$label Jamaat Time'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: hCtrl,
+                      keyboardType: TextInputType.number,
+                      maxLength: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Hour (1-12)',
+                        counterText: '',
+                      ),
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(':',
+                        style: TextStyle(
+                            fontSize: 22, fontWeight: FontWeight.w800)),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: mCtrl,
+                      keyboardType: TextInputType.number,
+                      maxLength: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Min (00-59)',
+                        counterText: '',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('AM')),
+                  ButtonSegment(value: true, label: Text('PM')),
+                ],
+                selected: {isPm},
+                onSelectionChanged: (s) => setLocal(() => isPm = s.first),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  err!,
+                  style: const TextStyle(
+                    color: AppColors.unlistedRed,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final h = int.tryParse(hCtrl.text.trim());
+                final m = int.tryParse(mCtrl.text.trim());
+                if (h == null || h < 1 || h > 12 || m == null || m < 0 || m > 59) {
+                  setLocal(() => err = 'Enter hour 1-12 and minute 00-59.');
+                  return;
+                }
+                final hour24 = isPm ? (h == 12 ? 12 : h + 12) : (h == 12 ? 0 : h);
+                Navigator.pop(
+                  ctx,
+                  '${hour24.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}',
+                );
+              },
+              child: const Text('Set'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (res != null && mounted) {
+      setState(() => ctrl.text = res);
+    }
+  }
+
   Widget _miniTimeField(String label, TextEditingController ctrl) {
-    return SizedBox(
-      width: 106,
-      child: TextFormField(
-        controller: ctrl,
-        decoration: InputDecoration(labelText: label),
+    final display = TimeUtils.formatTime(ctrl.text, use24Hour: false);
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => _pickPrayerTimeAmPm(label, ctrl),
+      child: Container(
+        width: 108,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.softMintTint,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.softBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.edit_outlined,
+                  size: 13,
+                  color: AppColors.primarySage,
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(
+              display,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+                color: AppColors.primaryDeep,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

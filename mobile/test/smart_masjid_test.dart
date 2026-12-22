@@ -8,6 +8,7 @@ import 'package:smart_masjid_network/app/theme/app_theme.dart';
 import 'package:smart_masjid_network/core/models/domain_models.dart';
 import 'package:smart_masjid_network/core/repositories/local_test_repository.dart';
 import 'package:smart_masjid_network/core/services/prayer_notification_scheduler.dart';
+import 'package:smart_masjid_network/core/utils/error_formatter.dart' as app_err;
 import 'package:smart_masjid_network/features/hadith/hadith_books_screen.dart';
 import 'package:smart_masjid_network/features/masjid/mosque_admin_dashboard.dart';
 import 'package:smart_masjid_network/features/profile/profile_screen.dart';
@@ -37,6 +38,10 @@ class RecordingNotificationDriver implements NotificationDriver {
     required String body,
     required DateTime scheduledTime,
     required String timezoneName,
+    String masjidName = 'Active Masjid',
+    String prayerLabel = 'Salah',
+    String jamaatDisplay = '',
+    String soundMode = 'sound',
   }) async {
     scheduled.add((
       id: id,
@@ -375,18 +380,31 @@ void main() {
         expect(find.text('Near Me'), findsOneWidget);
         expect(find.text('Masjid Map'), findsOneWidget);
         expect(find.text('Quran'), findsOneWidget);
-        expect(find.text('Hadith Book'), findsOneWidget);
+        expect(find.text('Books'), findsOneWidget);
+        expect(find.text('Hadith of the Day'), findsNothing);
         expect(find.text('Community'), findsOneWidget);
         expect(find.text('Profile'), findsOneWidget);
         expect(find.text('Ask Masjid AI'), findsNothing);
 
-        // Mosque Owner Studio renders quick steppers for mosqueAdmin
+        // Switching to Community/Profile then tapping Back returns to Home first
+        await tester.tap(find.text('Community'));
+        await tester.pumpAndSettle();
+        final dynamic widgetsAppState = tester.state(find.byType(WidgetsApp));
+        await widgetsAppState.didPopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Near Me'), findsOneWidget);
+
+        // Mosque Owner Studio renders quick steppers + direct edit for mosqueAdmin
         final adminRepo = LocalSmartMasjidRepository()
           ..switchActiveUserForTesting('u_mosque_admin');
         await tester.pumpWidget(
           ProviderScope(
+            key: UniqueKey(),
             overrides: [
               repositoryProvider.overrideWithValue(adminRepo),
+              notificationSchedulerProvider.overrideWithValue(
+                PrayerNotificationScheduler(RecordingNotificationDriver()),
+              ),
             ],
             child: MaterialApp(
               theme: AppTheme.light(),
@@ -403,6 +421,7 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         expect(find.text("Publish Today's Timings"), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
       },
     );
 
@@ -509,11 +528,17 @@ void main() {
       'New Screens: Qibla without alignment slider, Tasbih video UI, Hadith 2-partition, Clean Profile',
       (tester) async {
         final repo = LocalSmartMasjidRepository();
+        final testScheduler =
+            PrayerNotificationScheduler(RecordingNotificationDriver());
 
         // 1. Qibla Screen
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [repositoryProvider.overrideWithValue(repo)],
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
             child: MaterialApp(
               theme: AppTheme.light(),
               home: const QiblaScreen(),
@@ -526,7 +551,11 @@ void main() {
         // 2. Tasbih Screen
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [repositoryProvider.overrideWithValue(repo)],
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
             child: MaterialApp(
               theme: AppTheme.light(),
               home: const TasbihScreen(),
@@ -541,10 +570,14 @@ void main() {
           findsOneWidget,
         );
 
-        // 3. Hadith 2-Partition Screen
+        // 3. Books 2-Partition Screen ('Hadith Book' & 'Book')
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [repositoryProvider.overrideWithValue(repo)],
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
             child: MaterialApp(
               theme: AppTheme.light(),
               home: const HadithBooksScreen(),
@@ -552,13 +585,31 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Hadith Books'), findsOneWidget);
-        expect(find.text('Hadiths'), findsOneWidget);
+        expect(find.text('Books'), findsOneWidget);
+        expect(find.text('Hadith Book'), findsOneWidget);
+        expect(find.text('Book'), findsOneWidget);
+        expect(find.text('Hadiths'), findsNothing);
+
+        // 5. Friendly Error formatting never exposes technical exceptions
+        expect(
+          app_err.ErrorFormatter.friendly(
+              'SocketException: Failed host lookup'),
+          contains('internet connection'),
+        );
+        expect(
+          app_err.ErrorFormatter.friendly(
+              'PostgrestException: 42501 row-level security'),
+          contains('permission'),
+        );
 
         // 4. Clean Profile Screen without Quick Shortcuts & with System time format
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [repositoryProvider.overrideWithValue(repo)],
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
             child: MaterialApp(
               theme: AppTheme.light(),
               home: const ProfileScreen(),
@@ -568,6 +619,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Quick Shortcuts'), findsNothing);
         expect(find.text('System'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
       },
     );
   });

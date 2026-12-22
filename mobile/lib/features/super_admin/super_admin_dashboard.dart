@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../../core/utils/error_formatter.dart';
 import '../hadith/hadith_books_screen.dart';
 import '../masjid/masjid_detail_screen.dart';
 
@@ -32,7 +33,7 @@ class _SuperAdminDashboardState extends ConsumerState<SuperAdminDashboard> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.unlistedRed,
-            content: Text(e.toString().replaceFirst('Bad state: ', '')),
+            content: Text(ErrorFormatter.friendly(e)),
           ),
         );
       }
@@ -98,7 +99,15 @@ class _SuperAdminDashboardState extends ConsumerState<SuperAdminDashboard> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
-            return Center(child: Text('Error: ${snap.error}'));
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  ErrorFormatter.friendly(snap.error!),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
           }
           final pendingMasjids = snap.data?.$1 ?? const [];
           final pendingOrgs = snap.data?.$2 ?? const [];
@@ -119,11 +128,11 @@ class _SuperAdminDashboardState extends ConsumerState<SuperAdminDashboard> {
                         color: Colors.white),
                   ),
                   title: const Text(
-                    'Manage Hadith Book & Home Front Page',
+                    'Manage Books (PDF & Covers)',
                     style: TextStyle(fontWeight: FontWeight.w800),
                   ),
                   subtitle: const Text(
-                    'Upload Hadith Books (PDF + Cover) & individual Hadiths.',
+                    'Upload or delete Hadith Books & Islamic Books.',
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.push(

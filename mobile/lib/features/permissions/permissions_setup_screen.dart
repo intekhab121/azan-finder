@@ -135,6 +135,30 @@ class _PermissionsSetupScreenState
                       _notificationsGranted ? 'Allowed' : 'Allow Alerts',
                   onTap: _grantNotifications,
                 ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => openAndroidAlarmSettings('battery'),
+                        icon: const Icon(Icons.battery_saver_rounded, size: 17),
+                        label: const Text('Battery Saver Off'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => triggerTestPrayerAlarm(
+                          masjidName: 'Azan Finder Preview',
+                          prayerLabel: 'Fajr',
+                          jamaatDisplay: '05:15 AM',
+                        ),
+                        icon: const Icon(Icons.alarm_on_rounded, size: 17),
+                        label: const Text('Test Alarm'),
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.all(14),

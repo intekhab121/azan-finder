@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../../core/utils/error_formatter.dart';
 
 class OrganizationAdminDashboard extends ConsumerStatefulWidget {
   const OrganizationAdminDashboard({super.key});
@@ -49,7 +50,7 @@ class _OrganizationAdminDashboardState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.unlistedRed,
-            content: Text(e.toString().replaceFirst('Bad state: ', '')),
+            content: Text(ErrorFormatter.friendly(e)),
           ),
         );
       }
@@ -108,7 +109,7 @@ class _OrganizationAdminDashboardState
                           ScaffoldMessenger.of(this.context).showSnackBar(
                             SnackBar(
                               backgroundColor: AppColors.unlistedRed,
-                              content: Text(e.toString()),
+                              content: Text(ErrorFormatter.friendly(e)),
                             ),
                           );
                         }
@@ -277,7 +278,7 @@ class _OrganizationAdminDashboardState
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         backgroundColor: AppColors.unlistedRed,
-                        content: Text(e.toString()),
+                        content: Text(ErrorFormatter.friendly(e)),
                       ),
                     );
                   }

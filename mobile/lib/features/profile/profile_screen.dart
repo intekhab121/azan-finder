@@ -5,6 +5,7 @@ import '../../app/l10n/app_localizations.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../../core/utils/error_formatter.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
 import '../masjid/create_masjid_screen.dart';
@@ -82,7 +83,7 @@ class ProfileScreen extends ConsumerWidget {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 backgroundColor: AppColors.unlistedRed,
-                                content: Text(e.toString()),
+                                content: Text(ErrorFormatter.friendly(e)),
                               ),
                             );
                           }
@@ -117,7 +118,7 @@ class ProfileScreen extends ConsumerWidget {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               backgroundColor: AppColors.unlistedRed,
-                              content: Text(e.toString()),
+                              content: Text(ErrorFormatter.friendly(e)),
                             ),
                           );
                         }

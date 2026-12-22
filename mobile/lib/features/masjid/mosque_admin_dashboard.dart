@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
+import '../../core/utils/error_formatter.dart';
 import '../../core/utils/time_utils.dart';
 import '../../core/widgets/mosque_artwork.dart';
 
@@ -49,6 +50,136 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
     final h = (total ~/ 60).toString().padLeft(2, '0');
     final m = (total % 60).toString().padLeft(2, '0');
     return '$h:$m';
+  }
+
+  void _setExactTime(String key, {required bool isAdhan, required String hhmm}) {
+    final d = _draftTimings;
+    if (d == null) return;
+    setState(() {
+      _draftTimings = PrayerTimings(
+        masjidId: d.masjidId,
+        timezone: d.timezone,
+        fajrAdhan: key == 'fajr' && isAdhan ? hhmm : d.fajrAdhan,
+        fajrJamaat: key == 'fajr' && !isAdhan ? hhmm : d.fajrJamaat,
+        dhuhrAdhan: key == 'dhuhr' && isAdhan ? hhmm : d.dhuhrAdhan,
+        dhuhrJamaat: key == 'dhuhr' && !isAdhan ? hhmm : d.dhuhrJamaat,
+        asrAdhan: key == 'asr' && isAdhan ? hhmm : d.asrAdhan,
+        asrJamaat: key == 'asr' && !isAdhan ? hhmm : d.asrJamaat,
+        maghribAdhan: key == 'maghrib' && isAdhan ? hhmm : d.maghribAdhan,
+        maghribJamaat: key == 'maghrib' && !isAdhan ? hhmm : d.maghribJamaat,
+        ishaAdhan: key == 'isha' && isAdhan ? hhmm : d.ishaAdhan,
+        ishaJamaat: key == 'isha' && !isAdhan ? hhmm : d.ishaJamaat,
+        jumuahAdhan: key == 'jumuah' && isAdhan ? hhmm : d.jumuahAdhan,
+        jumuahJamaat: key == 'jumuah' && !isAdhan ? hhmm : d.jumuahJamaat,
+        scheduleType: d.scheduleType,
+        version: d.version,
+      );
+    });
+  }
+
+  Future<void> _editTimeDialog({
+    required String prayerKey,
+    required String prayerLabel,
+    required bool isAdhan,
+    required String currentHHmm,
+  }) async {
+    final parsed = TimeUtils.parseHHmm(currentHHmm);
+    var isPm = parsed.hour >= 12;
+    final h12 = parsed.hour % 12 == 0 ? 12 : parsed.hour % 12;
+    final hourCtrl = TextEditingController(text: h12.toString().padLeft(2, '0'));
+    final minCtrl =
+        TextEditingController(text: parsed.minute.toString().padLeft(2, '0'));
+    String? err;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('Edit $prayerLabel ${isAdhan ? "Adhan" : "Jamaat"}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: hourCtrl,
+                      keyboardType: TextInputType.number,
+                      maxLength: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Hour (1-12)',
+                        counterText: '',
+                      ),
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(':',
+                        style: TextStyle(
+                            fontSize: 22, fontWeight: FontWeight.w800)),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: minCtrl,
+                      keyboardType: TextInputType.number,
+                      maxLength: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Min (00-59)',
+                        counterText: '',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('AM')),
+                  ButtonSegment(value: true, label: Text('PM')),
+                ],
+                selected: {isPm},
+                onSelectionChanged: (s) => setLocal(() => isPm = s.first),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  err!,
+                  style: const TextStyle(
+                    color: AppColors.unlistedRed,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final h = int.tryParse(hourCtrl.text.trim());
+                final m = int.tryParse(minCtrl.text.trim());
+                if (h == null || h < 1 || h > 12 || m == null || m < 0 || m > 59) {
+                  setLocal(() =>
+                      err = 'Enter hour between 1-12 and minute between 00-59.');
+                  return;
+                }
+                final hour24 = isPm ? (h == 12 ? 12 : h + 12) : (h == 12 ? 0 : h);
+                final hhmm =
+                    '${hour24.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+                Navigator.pop(ctx, hhmm);
+              },
+              child: const Text('Set Time'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null) {
+      _setExactTime(prayerKey, isAdhan: isAdhan, hhmm: result);
+    }
   }
 
   void _adjustPrayerTime(String key, {required bool isAdhan, required int delta}) {
@@ -134,7 +265,7 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.unlistedRed,
-            content: Text(e.toString().replaceFirst('Bad state: ', '')),
+            content: Text(ErrorFormatter.friendly(e)),
           ),
         );
       }
@@ -144,23 +275,26 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
   }
 
   Future<void> _addGalleryPhoto(Masjid m) async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
+    final pickedList = await ImagePicker().pickMultiImage(
       maxWidth: 1200,
       imageQuality: 82,
     );
-    if (picked == null) return;
+    if (pickedList.isEmpty) return;
     setState(() => _saving = true);
     try {
-      final bytes = await picked.readAsBytes();
       final repo = ref.read(repositoryProvider);
-      final url = await repo.uploadMediaBytes(
-        bucket: 'masjid-media',
-        path:
-            'masjid_gallery/${m.masjidId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
-        bytes: bytes,
-      );
-      final nextGallery = [...m.galleryUrls, url];
+      final uploadedUrls = <String>[];
+      for (var i = 0; i < pickedList.length; i++) {
+        final bytes = await pickedList[i].readAsBytes();
+        final url = await repo.uploadMediaBytes(
+          bucket: 'masjid-media',
+          path:
+              'masjid_gallery/${m.masjidId}_${DateTime.now().millisecondsSinceEpoch}_$i.jpg',
+          bytes: bytes,
+        );
+        uploadedUrls.add(url);
+      }
+      final nextGallery = [...m.galleryUrls, ...uploadedUrls];
       await repo.updateMasjidMedia(
         masjidId: m.masjidId,
         galleryUrls: nextGallery,
@@ -169,7 +303,11 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
       if (mounted) {
         setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Photo added to mosque gallery!')),
+          SnackBar(
+            content: Text(
+              'Added ${uploadedUrls.length} photo(s) to mosque gallery!',
+            ),
+          ),
         );
       }
     } catch (e) {
@@ -177,7 +315,7 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.unlistedRed,
-            content: Text(e.toString().replaceFirst('Bad state: ', '')),
+            content: Text(ErrorFormatter.friendly(e)),
           ),
         );
       }
@@ -430,6 +568,12 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
                               label: 'Adhan',
                               time24h: row.adhan,
                               use24Hour: session.resolveUse24Hour(context),
+                              onEditTap: () => _editTimeDialog(
+                                prayerKey: row.key,
+                                prayerLabel: row.label,
+                                isAdhan: true,
+                                currentHHmm: row.adhan,
+                              ),
                               onDelta: (d) => _adjustPrayerTime(
                                 row.key,
                                 isAdhan: true,
@@ -442,6 +586,12 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
                               time24h: row.jamaat,
                               use24Hour: session.resolveUse24Hour(context),
                               highlight: true,
+                              onEditTap: () => _editTimeDialog(
+                                prayerKey: row.key,
+                                prayerLabel: row.label,
+                                isAdhan: false,
+                                currentHHmm: row.jamaat,
+                              ),
                               onDelta: (d) => _adjustPrayerTime(
                                 row.key,
                                 isAdhan: false,
@@ -633,6 +783,7 @@ class _StepperTimeRow extends StatelessWidget {
   final String time24h;
   final bool use24Hour;
   final bool highlight;
+  final VoidCallback onEditTap;
   final ValueChanged<int> onDelta;
 
   const _StepperTimeRow({
@@ -640,6 +791,7 @@ class _StepperTimeRow extends StatelessWidget {
     required this.time24h,
     required this.use24Hour,
     this.highlight = false,
+    required this.onEditTap,
     required this.onDelta,
   });
 
@@ -648,7 +800,7 @@ class _StepperTimeRow extends StatelessWidget {
     return Row(
       children: [
         SizedBox(
-          width: 58,
+          width: 54,
           child: Text(
             label,
             style: TextStyle(
@@ -658,12 +810,31 @@ class _StepperTimeRow extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: Text(
-            TimeUtils.formatTime(time24h, use24Hour: use24Hour),
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: highlight ? AppColors.primaryDeep : AppColors.textPrimary,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onEditTap,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    TimeUtils.formatTime(time24h, use24Hour: use24Hour),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: highlight
+                          ? AppColors.primaryDeep
+                          : AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.edit_outlined,
+                  size: 15,
+                  color: AppColors.primarySage,
+                ),
+              ],
             ),
           ),
         ),
