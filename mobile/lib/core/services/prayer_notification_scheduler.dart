@@ -291,18 +291,41 @@ Future<void> triggerTestPrayerAlarm({
   } catch (_) {}
 }
 
-Future<({bool exactAlarm, bool fullScreenIntent, bool batteryOptimized})>
-    checkAndroidAlarmReadiness() async {
+Future<void> updateNativeAlertAssetsConfig({
+  required String tonePath,
+  required String imagePath,
+}) async {
+  try {
+    await const MethodChannel('com.smartmasjid/prayer_alarm').invokeMethod(
+      'setAlertAssetsConfig',
+      {'tonePath': tonePath, 'imagePath': imagePath},
+    );
+  } catch (_) {}
+}
+
+Future<
+    ({
+      bool notifications,
+      bool exactAlarm,
+      bool fullScreenIntent,
+      bool batteryOptimized,
+    })> checkAndroidAlarmReadiness() async {
   try {
     final map = await const MethodChannel('com.smartmasjid/prayer_alarm')
         .invokeMapMethod<String, dynamic>('checkAlarmReadiness');
     return (
+      notifications: map?['notifications'] as bool? ?? true,
       exactAlarm: map?['exactAlarm'] as bool? ?? true,
       fullScreenIntent: map?['fullScreenIntent'] as bool? ?? true,
       batteryOptimized: map?['batteryOptimized'] as bool? ?? true,
     );
   } catch (_) {
-    return (exactAlarm: true, fullScreenIntent: true, batteryOptimized: true);
+    return (
+      notifications: true,
+      exactAlarm: true,
+      fullScreenIntent: true,
+      batteryOptimized: true,
+    );
   }
 }
 

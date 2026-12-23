@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_masjid_network/app/providers/app_providers.dart';
@@ -13,6 +15,7 @@ import 'package:smart_masjid_network/features/hadith/hadith_books_screen.dart';
 import 'package:smart_masjid_network/features/masjid/mosque_admin_dashboard.dart';
 import 'package:smart_masjid_network/features/profile/profile_screen.dart';
 import 'package:smart_masjid_network/features/quran/quran_index_data.dart';
+import 'package:smart_masjid_network/features/super_admin/alert_assets_screen.dart';
 import 'package:smart_masjid_network/features/tools/qibla_screen.dart';
 import 'package:smart_masjid_network/features/tools/tasbih_screen.dart';
 import 'package:smart_masjid_network/main.dart';
@@ -50,6 +53,38 @@ class RecordingNotificationDriver implements NotificationDriver {
       time: scheduledTime,
       tz: timezoneName,
     ));
+  }
+}
+
+class _FakeGeolocator extends GeolocatorPlatform {
+  LocationPermission perm = LocationPermission.denied;
+
+  @override
+  Future<LocationPermission> checkPermission() async => perm;
+
+  @override
+  Future<LocationPermission> requestPermission() async {
+    perm = LocationPermission.whileInUse;
+    return perm;
+  }
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) async {
+    return Position(
+      latitude: 26.1542,
+      longitude: 85.8918,
+      timestamp: DateTime(2026, 12, 23),
+      accuracy: 10.0,
+      altitude: 0.0,
+      altitudeAccuracy: 0.0,
+      heading: 0.0,
+      headingAccuracy: 0.0,
+      speed: 0.0,
+      speedAccuracy: 0.0,
+    );
   }
 }
 
@@ -346,8 +381,32 @@ void main() {
     );
 
     testWidgets(
-      'Login-First on First Launch -> Permissions Screen -> 3-Tab Home & Mosque Owner Studio',
+      'Login-First on First Launch -> Strict Permissions Screen -> 3-Tab Home & Mosque Owner Studio',
       (tester) async {
+        final prevGeolocator = GeolocatorPlatform.instance;
+        GeolocatorPlatform.instance = _FakeGeolocator();
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('com.smartmasjid/prayer_alarm'),
+          (call) async {
+            if (call.method == 'checkAlarmReadiness') {
+              return {
+                'notifications': true,
+                'exactAlarm': true,
+                'fullScreenIntent': true,
+                'batteryOptimized': true,
+              };
+            }
+            return true;
+          },
+        );
+        addTearDown(() {
+          GeolocatorPlatform.instance = prevGeolocator;
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            const MethodChannel('com.smartmasjid/prayer_alarm'),
+            null,
+          );
+        });
+
         final loggedOutRepo = LocalSmartMasjidRepository()..signOut();
         await tester.pumpWidget(
           ProviderScope(
@@ -370,11 +429,25 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Enable Essential Permissions'), findsOneWidget);
-        expect(find.text('Allow Location'), findsOneWidget);
-        expect(find.text('Allow Alerts'), findsOneWidget);
+        expect(find.text('Continue to Home'), findsNothing);
+        expect(find.text('Set up later in Settings'), findsNothing);
+        expect(find.text('1. Location Access'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('5. Unrestricted Background Battery'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('5. Unrestricted Background Battery'), findsOneWidget);
 
-        // Continue -> lands on 3-Tab Main Home Shell (no Ask Masjid AI)
-        await tester.tap(find.text('Continue to Home'));
+        // Scroll back to Location & grant Location then Continue -> lands on 3-Tab Main Home Shell
+        await tester.scrollUntilVisible(
+          find.text('Allow Location'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Allow Location'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Continue to Azan Finder'));
         await tester.pumpAndSettle();
 
         expect(find.text('Near Me'), findsOneWidget);
@@ -521,6 +594,22 @@ void main() {
         final reports = await repo.getOpenReports();
         await repo.resolveReport(reports.first.reportId, 'delete_masjid');
         expect(await repo.getMasjidById('m_pili_1'), isNull);
+
+        // Alert Tone & Full-Screen Image RBAC
+        repo.switchActiveUserForTesting('u_namazi');
+        const tone = AlertAsset(
+          assetId: 'tone_1',
+          assetType: 'tone',
+          title: 'Makkah Azan',
+          fileUrl: 'https://example.com/makkah.mp3',
+          isDefault: true,
+        );
+        await expectLater(() => repo.upsertAlertAsset(tone), throwsStateError);
+        repo.switchActiveUserForTesting('u_super_admin');
+        await repo.upsertAlertAsset(tone);
+        expect((await repo.getAlertAssets(assetType: 'tone')).length, 1);
+        await repo.deleteAlertAsset('tone_1');
+        expect((await repo.getAlertAssets(assetType: 'tone')), isEmpty);
       },
     );
 
@@ -619,6 +708,26 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Quick Shortcuts'), findsNothing);
         expect(find.text('System'), findsOneWidget);
+        expect(find.text('Prayer Alert Tone & Screen'), findsOneWidget);
+
+        // 5. Super Admin Alert Assets Studio
+        final superRepo = LocalSmartMasjidRepository()
+          ..switchActiveUserForTesting('u_super_admin');
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(superRepo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const AlertAssetsScreen(adminMode: true),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Add Tone'), findsOneWidget);
         await tester.pump(const Duration(seconds: 7));
       },
     );

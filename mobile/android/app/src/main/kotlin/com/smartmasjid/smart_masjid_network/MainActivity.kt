@@ -114,6 +114,13 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, alarmChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "setAlertAssetsConfig" -> {
+                        val tonePath = call.argument<String>("tonePath") ?: ""
+                        val imagePath = call.argument<String>("imagePath") ?: ""
+                        PrayerAlarmReceiver.setAlertAssetsConfig(applicationContext, tonePath, imagePath)
+                        result.success(true)
+                    }
+
                     "scheduleAlarm" -> {
                         val id = call.argument<Int>("id") ?: 9001
                         val triggerAtMs = (call.argument<Number>("triggerAtMs"))?.toLong() ?: 0L
@@ -150,7 +157,7 @@ class MainActivity : FlutterActivity() {
                         val prayerLabel = call.argument<String>("prayerLabel") ?: "Fajr"
                         val jamaatDisplay = call.argument<String>("jamaatDisplay") ?: "05:15 AM"
                         val soundMode = call.argument<String>("soundMode") ?: "sound"
-                        val fullIntent = Intent(this, PrayerAlarmActivity::class.java).apply {
+                        val serviceIntent = Intent(this, PrayerAlarmForegroundService::class.java).apply {
                             putExtra("alarm_id", 9999)
                             putExtra("title", "$prayerLabel Jamaat Alert Preview")
                             putExtra("masjid_name", masjidName)
@@ -158,7 +165,11 @@ class MainActivity : FlutterActivity() {
                             putExtra("jamaat_display", jamaatDisplay)
                             putExtra("sound_mode", soundMode)
                         }
-                        startActivity(fullIntent)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(serviceIntent)
+                        } else {
+                            startService(serviceIntent)
+                        }
                         result.success(true)
                     }
 
@@ -166,6 +177,11 @@ class MainActivity : FlutterActivity() {
                         val alarmMgr = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
                         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            nm?.areNotificationsEnabled() ?: true
+                        } else {
+                            true
+                        }
                         val exactOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             alarmMgr?.canScheduleExactAlarms() ?: false
                         } else {
@@ -179,6 +195,7 @@ class MainActivity : FlutterActivity() {
                         val batteryOk = pm?.isIgnoringBatteryOptimizations(packageName) ?: true
                         result.success(
                             mapOf(
+                                "notifications" to notifOk,
                                 "exactAlarm" to exactOk,
                                 "fullScreenIntent" to fullScreenOk,
                                 "batteryOptimized" to batteryOk
@@ -190,6 +207,9 @@ class MainActivity : FlutterActivity() {
                         val type = call.argument<String>("type") ?: "exact"
                         try {
                             val intent = when (type) {
+                                "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                }
                                 "fullscreen" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                                     Intent(
                                         Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
@@ -204,13 +224,20 @@ class MainActivity : FlutterActivity() {
                                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                                     Uri.parse("package:$packageName")
                                 )
+                                "app_info" -> Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName")
+                                )
                                 else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                     Intent(
                                         Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                                         Uri.parse("package:$packageName")
                                     )
                                 } else {
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:$packageName")
+                                    )
                                 }
                             }
                             startActivity(intent)

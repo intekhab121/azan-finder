@@ -805,3 +805,37 @@ class HadithBook {
         'total_pages': totalPages,
       };
 }
+
+class AlertAsset {
+  final String assetId;
+  final String assetType; // 'tone' | 'image'
+  final String title;
+  final String fileUrl;
+  final bool isDefault;
+
+  const AlertAsset({
+    required this.assetId,
+    required this.assetType,
+    required this.title,
+    required this.fileUrl,
+    this.isDefault = false,
+  });
+
+  factory AlertAsset.fromMap(Map<String, dynamic> map) {
+    return AlertAsset(
+      assetId: (map['asset_id'] ?? map['assetId'] ?? '') as String,
+      assetType: (map['asset_type'] ?? map['assetType'] ?? 'tone') as String,
+      title: (map['title'] ?? '') as String,
+      fileUrl: (map['file_url'] ?? map['fileUrl'] ?? '') as String,
+      isDefault: (map['is_default'] ?? map['isDefault'] ?? false) as bool,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'asset_id': assetId,
+        'asset_type': assetType,
+        'title': title,
+        'file_url': fileUrl,
+        'is_default': isDefault,
+      };
+}

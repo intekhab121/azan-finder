@@ -203,10 +203,20 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     required Uint8List bytes,
     String contentType = 'image/jpeg',
   }) async {
+    final lower = path.toLowerCase();
+    var resolvedMime = contentType;
+    if (lower.endsWith('.png')) resolvedMime = 'image/png';
+    if (lower.endsWith('.webp')) resolvedMime = 'image/webp';
+    if (lower.endsWith('.mp3')) resolvedMime = 'audio/mpeg';
+    if (lower.endsWith('.wav')) resolvedMime = 'audio/wav';
+    if (lower.endsWith('.m4a') || lower.endsWith('.aac')) {
+      resolvedMime = 'audio/mp4';
+    }
+    if (lower.endsWith('.ogg')) resolvedMime = 'audio/ogg';
     await _client.storage.from(bucket).uploadBinary(
           path,
           bytes,
-          fileOptions: FileOptions(contentType: contentType, upsert: true),
+          fileOptions: FileOptions(contentType: resolvedMime, upsert: false),
         );
     return _client.storage.from(bucket).getPublicUrl(path);
   }
@@ -810,22 +820,26 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     String? photoUrl,
     List<String>? galleryUrls,
   }) async {
-    final updates = <String, dynamic>{
-      'updated_at': DateTime.now().toIso8601String(),
-    };
-    if (photoUrl != null) updates['photo_url'] = photoUrl;
-    if (galleryUrls != null) updates['gallery_urls'] = galleryUrls;
-    final row = await _client
-        .from('masjids')
-        .update(updates)
-        .eq('masjid_id', masjidId)
-        .select('*, prayer_timings(*)')
-        .single();
-    return _masjidFromRow(row);
+    await _client.rpc('update_masjid_media_rpc', params: {
+      'p_masjid_id': masjidId,
+      'p_photo_url': photoUrl,
+      'p_gallery_urls': galleryUrls,
+    });
+    return (await getMasjidById(masjidId))!;
   }
 
   @override
   Future<List<Masjid>> getManagedMasjids(String uid) async {
+    final currentUser = await getCurrentUser();
+    if (currentUser?.role == UserRole.superAdmin) {
+      final rows = await _client
+          .from('masjids')
+          .select('*, prayer_timings(*)')
+          .order('created_at', ascending: false)
+          .limit(60);
+      return rows.map(_masjidFromRow).toList();
+    }
+
     final adminRows = await _client
         .from('masjid_admins')
         .select('masjid_id')
@@ -1512,6 +1526,51 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       throw StateError('Only Super Administrators can delete Duas.');
     }
     await _client.from('tasbih_duas').delete().eq('dua_id', duaId);
+  }
+
+  @override
+  Future<List<AlertAsset>> getAlertAssets({String? assetType}) async {
+    var query = _client.from('alert_assets').select();
+    if (assetType != null && assetType.isNotEmpty) {
+      query = query.eq('asset_type', assetType);
+    }
+    final rows = await _withTlsRetry(
+      () => query.order('created_at', ascending: false),
+    );
+    return [for (final r in rows) AlertAsset.fromMap(r)];
+  }
+
+  @override
+  Future<AlertAsset> upsertAlertAsset(AlertAsset asset) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add alert tones or images.');
+    }
+    if (asset.isDefault) {
+      await _client
+          .from('alert_assets')
+          .update({'is_default': false})
+          .eq('asset_type', asset.assetType)
+          .neq('asset_id', asset.assetId);
+    }
+    final res = await _client
+        .from('alert_assets')
+        .upsert({
+          ...asset.toMap(),
+          'created_by_uid': user!.uid,
+        }, onConflict: 'asset_id')
+        .select()
+        .single();
+    return AlertAsset.fromMap(res);
+  }
+
+  @override
+  Future<void> deleteAlertAsset(String assetId) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete alert assets.');
+    }
+    await _client.from('alert_assets').delete().eq('asset_id', assetId);
   }
 
   AppUser _userFromRow(Map<String, dynamic> r) => AppUser.fromMap({

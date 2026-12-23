@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/services/prayer_notification_scheduler.dart';
 import '../../core/widgets/mosque_artwork.dart';
 
-/// Clean startup onboarding screen requesting Location & Prayer Notification
-/// permissions right after login so users never miss Jamaat alerts or nearby mosques.
+/// Mandatory startup permission setup ensuring Location, Notifications,
+/// Exact Alarms, Full-Screen Lockscreen Alerts, and Unrestricted Battery are enabled
+/// so Jamaat alarms ring even when the app is closed or screen is locked/off.
 class PermissionsSetupScreen extends ConsumerStatefulWidget {
   const PermissionsSetupScreen({super.key});
 
@@ -15,43 +17,105 @@ class PermissionsSetupScreen extends ConsumerStatefulWidget {
       _PermissionsSetupScreenState();
 }
 
-class _PermissionsSetupScreenState
-    extends ConsumerState<PermissionsSetupScreen> {
+class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
+    with WidgetsBindingObserver {
   bool _locationGranted = false;
   bool _notificationsGranted = false;
+  bool _exactAlarmGranted = false;
+  bool _fullScreenGranted = false;
+  bool _batteryUnrestricted = false;
   bool _busyLocation = false;
   bool _busyNotif = false;
 
-  Future<void> _grantLocation() async {
-    setState(() => _busyLocation = true);
-    final ok = await ref.read(appSessionProvider.notifier).requestDeviceLocation();
+  bool get _allRequiredGranted =>
+      _locationGranted &&
+      _notificationsGranted &&
+      _exactAlarmGranted &&
+      _fullScreenGranted &&
+      _batteryUnrestricted;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkAllStatuses();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkAllStatuses();
+    }
+  }
+
+  Future<void> _checkAllStatuses() async {
+    var locOk = false;
+    try {
+      final perm = await Geolocator.checkPermission();
+      locOk = perm == LocationPermission.whileInUse ||
+          perm == LocationPermission.always;
+    } catch (_) {}
+
+    ({
+      bool notifications,
+      bool exactAlarm,
+      bool fullScreenIntent,
+      bool batteryOptimized,
+    }) readiness = (
+      notifications: true,
+      exactAlarm: true,
+      fullScreenIntent: true,
+      batteryOptimized: true,
+    );
+    try {
+      readiness = await checkAndroidAlarmReadiness()
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
-      _busyLocation = false;
-      _locationGranted = ok;
+      _locationGranted = locOk;
+      _notificationsGranted = readiness.notifications;
+      _exactAlarmGranted = readiness.exactAlarm;
+      _fullScreenGranted = readiness.fullScreenIntent;
+      _batteryUnrestricted = readiness.batteryOptimized;
     });
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Location permission denied. You can still pick your city manually anytime.',
-          ),
-        ),
-      );
+  }
+
+  Future<void> _grantLocation() async {
+    setState(() => _busyLocation = true);
+    try {
+      final ok =
+          await ref.read(appSessionProvider.notifier).requestDeviceLocation();
+      if (!ok) {
+        await openAndroidAlarmSettings('app_info');
+      }
+      await _checkAllStatuses();
+    } finally {
+      if (mounted) setState(() => _busyLocation = false);
     }
   }
 
   Future<void> _grantNotifications() async {
     setState(() => _busyNotif = true);
-    final ok = await requestDeviceNotificationPermissions();
-    if (!mounted) return;
-    setState(() {
-      _busyNotif = false;
-      _notificationsGranted = ok;
-    });
+    try {
+      await requestDeviceNotificationPermissions();
+      await _checkAllStatuses();
+      if (!_notificationsGranted) {
+        await openAndroidAlarmSettings('notifications');
+      }
+    } finally {
+      if (mounted) setState(() => _busyNotif = false);
+    }
   }
 
   Future<void> _continue() async {
+    if (!_allRequiredGranted) return;
     await ref.read(appSessionProvider.notifier).completePermissionsPrompt();
   }
 
@@ -62,32 +126,25 @@ class _PermissionsSetupScreenState
       body: Column(
         children: [
           MosqueSkylineHeader(
-            height: 210,
+            height: 190,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               child: Column(
                 children: [
                   Container(
-                    width: 68,
-                    height: 68,
+                    width: 60,
+                    height: 60,
                     decoration: BoxDecoration(
                       color: AppColors.primarySage,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primarySage.withValues(alpha: 0.22),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
+                      borderRadius: BorderRadius.circular(18),
                     ),
                     child: const Icon(
                       Icons.mosque_rounded,
                       color: Colors.white,
-                      size: 36,
+                      size: 32,
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   Text(
                     'Enable Essential Permissions',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -96,13 +153,13 @@ class _PermissionsSetupScreenState
                         ),
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   const Text(
-                    'Allow location for nearby mosques and notifications for Jamaat reminders.',
+                    'Required so Azan alerts ring & show full-screen even when app is closed or screen is off.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: AppColors.textSecondary,
-                      fontSize: 13.5,
+                      fontSize: 13,
                     ),
                   ),
                 ],
@@ -111,24 +168,24 @@ class _PermissionsSetupScreenState
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
               children: [
                 _PermissionTile(
                   icon: Icons.location_on_rounded,
-                  title: 'Nearby Mosque & Qibla Location',
+                  title: '1. Location Access',
                   subtitle:
-                      'Finds verified & unlisted mosques around you and calculates accurate Kaaba direction.',
+                      'Finds nearby mosques and calculates accurate Qibla direction.',
                   granted: _locationGranted,
                   busy: _busyLocation,
                   buttonLabel: _locationGranted ? 'Allowed' : 'Allow Location',
                   onTap: _grantLocation,
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 _PermissionTile(
                   icon: Icons.notifications_active_rounded,
-                  title: 'Prayer & Jamaat Reminders',
+                  title: '2. Prayer Notifications',
                   subtitle:
-                      'Delivers timely offline alerts before Jamaat for your single active prayer mosque.',
+                      'Required for Jamaat alerts and mosque announcements.',
                   granted: _notificationsGranted,
                   busy: _busyNotif,
                   buttonLabel:
@@ -136,13 +193,50 @@ class _PermissionsSetupScreenState
                   onTap: _grantNotifications,
                 ),
                 const SizedBox(height: 10),
+                _PermissionTile(
+                  icon: Icons.alarm_on_rounded,
+                  title: '3. Exact Alarm Timing',
+                  subtitle:
+                      'Ensures prayer alarms trigger at the exact minute when app is closed.',
+                  granted: _exactAlarmGranted,
+                  busy: false,
+                  buttonLabel:
+                      _exactAlarmGranted ? 'Allowed' : 'Allow Exact',
+                  onTap: () => openAndroidAlarmSettings('exact'),
+                ),
+                const SizedBox(height: 10),
+                _PermissionTile(
+                  icon: Icons.fullscreen_rounded,
+                  title: '4. Full-Screen Lockscreen Alert',
+                  subtitle:
+                      'Wakes the screen and shows WeMuslim-style full-screen Azan card.',
+                  granted: _fullScreenGranted,
+                  busy: false,
+                  buttonLabel:
+                      _fullScreenGranted ? 'Allowed' : 'Allow Screen',
+                  onTap: () => openAndroidAlarmSettings('fullscreen'),
+                ),
+                const SizedBox(height: 10),
+                _PermissionTile(
+                  icon: Icons.battery_saver_rounded,
+                  title: '5. Unrestricted Background Battery',
+                  subtitle:
+                      'Prevents phone battery saver from stopping alarms after screen turns off.',
+                  granted: _batteryUnrestricted,
+                  busy: false,
+                  buttonLabel:
+                      _batteryUnrestricted ? 'Allowed' : 'Set Unrestricted',
+                  onTap: () => openAndroidAlarmSettings('battery'),
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => openAndroidAlarmSettings('battery'),
-                        icon: const Icon(Icons.battery_saver_rounded, size: 17),
-                        label: const Text('Battery Saver Off'),
+                        onPressed: () => openAndroidAlarmSettings('app_info'),
+                        icon: const Icon(Icons.settings_applications_outlined,
+                            size: 17),
+                        label: const Text('Auto-Start / App Info'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -153,39 +247,11 @@ class _PermissionsSetupScreenState
                           prayerLabel: 'Fajr',
                           jamaatDisplay: '05:15 AM',
                         ),
-                        icon: const Icon(Icons.alarm_on_rounded, size: 17),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 17),
                         label: const Text('Test Alarm'),
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.softMintTint,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.softBorder),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(
-                        Icons.verified_user_outlined,
-                        color: AppColors.primarySage,
-                        size: 20,
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Privacy-first: Your location stays private and you can follow multiple mosques while keeping alerts active for only 1 mosque.',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ],
             ),
@@ -193,12 +259,25 @@ class _PermissionsSetupScreenState
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (!_allRequiredGranted)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Please grant all 5 permissions above to unlock Azan Finder.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.unlistedRed,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   FilledButton(
-                    onPressed: _continue,
+                    onPressed: _allRequiredGranted ? _continue : null,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 15),
                       backgroundColor: AppColors.primarySage,
@@ -206,19 +285,13 @@ class _PermissionsSetupScreenState
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    child: Text(
-                      (_locationGranted && _notificationsGranted)
-                          ? 'Continue to Azan Finder'
-                          : 'Continue to Home',
-                      style: const TextStyle(
+                    child: const Text(
+                      'Continue to Azan Finder',
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: _continue,
-                    child: const Text('Set up later in Settings'),
                   ),
                 ],
               ),
@@ -252,7 +325,7 @@ class _PermissionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
@@ -264,18 +337,19 @@ class _PermissionTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 46,
-            height: 46,
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
               color: granted ? AppColors.verifiedBg : AppColors.softMintTint,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
               granted ? Icons.check_circle_rounded : icon,
-              color: AppColors.primarySage,
+              color: granted ? AppColors.verifiedGreen : AppColors.primarySage,
+              size: 22,
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,39 +357,37 @@ class _PermissionTile extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14.5,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     color: AppColors.textSecondary,
                   ),
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 36,
-                  child: granted
-                      ? OutlinedButton.icon(
-                          onPressed: null,
-                          icon: const Icon(Icons.check, size: 16),
-                          label: Text(buttonLabel),
+                const SizedBox(height: 8),
+                FilledButton.tonal(
+                  onPressed: busy || granted ? null : onTap,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: granted
+                        ? AppColors.verifiedBg
+                        : AppColors.softContainer,
+                    foregroundColor: granted
+                        ? AppColors.verifiedGreen
+                        : AppColors.primaryDeep,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: busy
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : FilledButton.tonal(
-                          onPressed: busy ? null : onTap,
-                          child: busy
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : Text(buttonLabel),
-                        ),
+                      : Text(buttonLabel),
                 ),
               ],
             ),

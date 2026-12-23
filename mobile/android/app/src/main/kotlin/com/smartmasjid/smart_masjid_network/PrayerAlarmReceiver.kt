@@ -1,7 +1,6 @@
 package com.smartmasjid.smart_masjid_network
 
 import android.app.AlarmManager
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -20,8 +19,11 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
         val action = intent.action
         val alarmId = intent.getIntExtra("alarm_id", 9001)
         if (action == ACTION_DISMISS) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            nm?.cancel(alarmId)
+            context.startService(
+                Intent(context, PrayerAlarmForegroundService::class.java).apply {
+                    this.action = PrayerAlarmForegroundService.ACTION_STOP
+                }
+            )
             return
         }
 
@@ -33,72 +35,18 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
         wl?.acquire(20_000L)
 
         try {
-            val title = intent.getStringExtra("title") ?: "Prayer Reminder"
-            val body = intent.getStringExtra("body") ?: "Time for Jamaat"
-            val masjidName = intent.getStringExtra("masjid_name") ?: "Smart Masjid Network"
-            val prayerLabel = intent.getStringExtra("prayer_label") ?: "Salah"
-            val jamaatDisplay = intent.getStringExtra("jamaat_display") ?: ""
-            val soundMode = intent.getStringExtra("sound_mode") ?: "sound"
-
-            ensureChannels(context)
-
-            val fullIntent = Intent(context, PrayerAlarmActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            val serviceIntent = Intent(context, PrayerAlarmForegroundService::class.java).apply {
                 putExtra("alarm_id", alarmId)
-                putExtra("title", title)
-                putExtra("masjid_name", masjidName)
-                putExtra("prayer_label", prayerLabel)
-                putExtra("jamaat_display", jamaatDisplay)
-                putExtra("sound_mode", soundMode)
+                putExtra("title", intent.getStringExtra("title") ?: "Prayer Reminder")
+                putExtra("masjid_name", intent.getStringExtra("masjid_name") ?: "Smart Masjid Network")
+                putExtra("prayer_label", intent.getStringExtra("prayer_label") ?: "Salah")
+                putExtra("jamaat_display", intent.getStringExtra("jamaat_display") ?: "")
+                putExtra("sound_mode", intent.getStringExtra("sound_mode") ?: "sound")
             }
-            val fullScreenPi = PendingIntent.getActivity(
-                context,
-                alarmId,
-                fullIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val dismissIntent = Intent(context, PrayerAlarmReceiver::class.java).apply {
-                this.action = ACTION_DISMISS
-                putExtra("alarm_id", alarmId)
-            }
-            val dismissPi = PendingIntent.getBroadcast(
-                context,
-                alarmId + 10000,
-                dismissIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val channelId = if (soundMode == "vibrate") CHANNEL_VIBRATE else CHANNEL_SOUND
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, channelId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
             } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(context)
-            }
-            builder.setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText("$masjidName • $body")
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setAutoCancel(true)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setContentIntent(fullScreenPi)
-                .setFullScreenIntent(fullScreenPi, true)
-                .addAction(
-                    Notification.Action.Builder(null, "Stop", dismissPi).build()
-                )
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                @Suppress("DEPRECATION")
-                builder.setPriority(Notification.PRIORITY_MAX)
-            }
-
-            nm?.notify(alarmId, builder.build())
-
-            // Launch full-screen Azan alert directly (allowed from AlarmManager / notification context)
-            try {
-                context.startActivity(fullIntent)
-            } catch (_: Exception) {
+                context.startService(serviceIntent)
             }
         } finally {
             try {
@@ -114,6 +62,24 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS = "com.smartmasjid.DISMISS_ALARM"
         private const val PREFS_NAME = "smart_masjid_alarms"
         private const val KEY_LIST = "scheduled_alarms_json"
+        private const val KEY_TONE_PATH = "active_tone_path"
+        private const val KEY_IMAGE_PATH = "active_image_path"
+
+        fun setAlertAssetsConfig(context: Context, tonePath: String, imagePath: String) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString(KEY_TONE_PATH, tonePath)
+                .putString(KEY_IMAGE_PATH, imagePath)
+                .apply()
+        }
+
+        fun getAlertAssetsConfig(context: Context): Pair<String, String> {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return Pair(
+                prefs.getString(KEY_TONE_PATH, "") ?: "",
+                prefs.getString(KEY_IMAGE_PATH, "") ?: ""
+            )
+        }
 
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -134,7 +100,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                 setSound(soundUri, alarmAttrs)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 500, 300, 500)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
 
             val vibChan = NotificationChannel(
@@ -146,7 +112,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                 setSound(null, null)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 500, 300, 500)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
 
             nm.createNotificationChannel(soundChan)

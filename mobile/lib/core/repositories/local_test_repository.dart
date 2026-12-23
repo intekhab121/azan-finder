@@ -32,6 +32,7 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   final List<Hadith> _hadiths = [];
   final List<HadithBook> _hadithBooks = [];
   final List<TasbihDua> _tasbihDuas = [];
+  final List<AlertAsset> _alertAssets = [];
   final Map<String, List<QuranBookmark>> _quranBookmarks = {};
 
   LocalSmartMasjidRepository({bool seedDemoData = true}) {
@@ -1142,5 +1143,43 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       throw StateError('Only Super Administrators can delete Duas.');
     }
     _tasbihDuas.removeWhere((d) => d.duaId == duaId);
+  }
+
+  @override
+  Future<List<AlertAsset>> getAlertAssets({String? assetType}) async {
+    if (assetType == null) return List.unmodifiable(_alertAssets);
+    return _alertAssets.where((a) => a.assetType == assetType).toList();
+  }
+
+  @override
+  Future<AlertAsset> upsertAlertAsset(AlertAsset asset) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add alert tones or images.');
+    }
+    if (asset.isDefault) {
+      for (var i = 0; i < _alertAssets.length; i++) {
+        final cur = _alertAssets[i];
+        if (cur.assetType == asset.assetType) {
+          _alertAssets[i] = AlertAsset(
+            assetId: cur.assetId,
+            assetType: cur.assetType,
+            title: cur.title,
+            fileUrl: cur.fileUrl,
+            isDefault: false,
+          );
+        }
+      }
+    }
+    _alertAssets.removeWhere((a) => a.assetId == asset.assetId);
+    _alertAssets.insert(0, asset);
+    return asset;
+  }
+
+  @override
+  Future<void> deleteAlertAsset(String assetId) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete alert assets.');
+    }
+    _alertAssets.removeWhere((a) => a.assetId == assetId);
   }
 }

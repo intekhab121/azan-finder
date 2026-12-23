@@ -2,36 +2,36 @@ package com.smartmasjid.smart_masjid_network
 
 import android.app.Activity
 import android.app.KeyguardManager
-import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.io.File
 
 /**
- * Full-screen lockscreen prayer alarm Activity (WeMuslim style) triggered when
- * a scheduled Jamaat reminder arrives, playing the Azan tone & vibrating smoothly.
+ * Full-screen lockscreen prayer alarm Activity (WeMuslim style) backed by
+ * PrayerAlarmForegroundService audio playback and optional Super Admin alert wallpaper.
  */
 class PrayerAlarmActivity : Activity() {
-    private var mediaPlayer: MediaPlayer? = null
-    private var vibrator: Vibrator? = null
-    private val autoStopHandler = Handler(Looper.getMainLooper())
-    private val autoStopRunnable = Runnable { stopPlaybackOnly() }
+    private val closeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            finish()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,12 +49,22 @@ class PrayerAlarmActivity : Activity() {
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
         )
 
+        val filter = IntentFilter(PrayerAlarmForegroundService.ACTION_CLOSE_ALARM_UI)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(closeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(closeReceiver, filter)
+        }
+
         val alarmId = intent.getIntExtra("alarm_id", 9001)
         val title = intent.getStringExtra("title") ?: "Prayer Reminder"
         val masjidName = intent.getStringExtra("masjid_name") ?: "Smart Masjid Network"
         val prayerLabel = intent.getStringExtra("prayer_label") ?: "Salah"
         val jamaatDisplay = intent.getStringExtra("jamaat_display") ?: ""
         val soundMode = intent.getStringExtra("sound_mode") ?: "sound"
+        val imagePath = intent.getStringExtra("image_path")
+            ?: PrayerAlarmReceiver.getAlertAssetsConfig(applicationContext).second
 
         buildUi(
             alarmId = alarmId,
@@ -62,11 +72,9 @@ class PrayerAlarmActivity : Activity() {
             masjidName = masjidName,
             prayerLabel = prayerLabel,
             jamaatDisplay = jamaatDisplay,
-            soundMode = soundMode
+            soundMode = soundMode,
+            imagePath = imagePath
         )
-
-        startAlarmAudioAndVibration(soundMode)
-        autoStopHandler.postDelayed(autoStopRunnable, 45_000L)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -77,19 +85,63 @@ class PrayerAlarmActivity : Activity() {
         masjidName: String,
         prayerLabel: String,
         jamaatDisplay: String,
-        soundMode: String
+        soundMode: String,
+        imagePath: String
     ) {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(52), dp(24), dp(38))
-            background = GradientDrawable(
+        val frame = FrameLayout(this)
+
+        // Background layer: custom full-screen alert wallpaper (if set) or emerald gradient
+        val hasCustomImage = imagePath.isNotEmpty() && File(imagePath).exists()
+        if (hasCustomImage) {
+            try {
+                val bmp = BitmapFactory.decodeFile(imagePath)
+                if (bmp != null) {
+                    val imgView = ImageView(this).apply {
+                        setImageBitmap(bmp)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                    frame.addView(imgView)
+                    val scrim = View(this).apply {
+                        background = GradientDrawable(
+                            GradientDrawable.Orientation.TOP_BOTTOM,
+                            intArrayOf(
+                                Color.argb(175, 10, 56, 36),
+                                Color.argb(145, 15, 81, 50),
+                                Color.argb(215, 10, 48, 30)
+                            )
+                        )
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                    frame.addView(scrim)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (frame.childCount == 0) {
+            frame.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
                     Color.parseColor("#0F5132"),
                     Color.parseColor("#1D6A4A"),
                     Color.parseColor("#247451")
                 )
+            )
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(52), dp(24), dp(38))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
@@ -151,9 +203,9 @@ class PrayerAlarmActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
             background = GradientDrawable().apply {
-                setColor(Color.argb(42, 255, 255, 255))
+                setColor(Color.argb(65, 0, 0, 0))
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.argb(85, 255, 255, 255))
+                setStroke(dp(1), Color.argb(95, 255, 255, 255))
             }
         }
         detailCard.addView(TextView(this).apply {
@@ -202,7 +254,10 @@ class PrayerAlarmActivity : Activity() {
                 cornerRadius = dp(30).toFloat()
             }
             setOnClickListener {
-                dismissAlarm(alarmId)
+                startService(Intent(this@PrayerAlarmActivity, PrayerAlarmForegroundService::class.java).apply {
+                    action = PrayerAlarmForegroundService.ACTION_STOP
+                })
+                finish()
             }
         }
         root.addView(stopBtn)
@@ -219,140 +274,34 @@ class PrayerAlarmActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
             background = GradientDrawable().apply {
-                setColor(Color.argb(48, 255, 255, 255))
+                setColor(Color.argb(65, 0, 0, 0))
                 cornerRadius = dp(30).toFloat()
-                setStroke(dp(1), Color.argb(120, 255, 255, 255))
+                setStroke(dp(1), Color.argb(140, 255, 255, 255))
             }
             setOnClickListener {
-                snoozeFiveMinutes(
-                    alarmId = alarmId,
-                    title = title,
-                    masjidName = masjidName,
-                    prayerLabel = prayerLabel,
-                    jamaatDisplay = jamaatDisplay,
-                    soundMode = soundMode
-                )
+                startService(Intent(this@PrayerAlarmActivity, PrayerAlarmForegroundService::class.java).apply {
+                    action = PrayerAlarmForegroundService.ACTION_SNOOZE
+                    putExtra("alarm_id", alarmId)
+                    putExtra("title", title)
+                    putExtra("masjid_name", masjidName)
+                    putExtra("prayer_label", prayerLabel)
+                    putExtra("jamaat_display", jamaatDisplay)
+                    putExtra("sound_mode", soundMode)
+                })
+                finish()
             }
         }
         root.addView(snoozeBtn)
 
-        setContentView(root)
-    }
-
-    private fun startAlarmAudioAndVibration(soundMode: String) {
-        if (soundMode == "sound") {
-            try {
-                val player = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    val afd = resources.openRawResourceFd(R.raw.azan_alert)
-                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                    afd.close()
-                    isLooping = true
-                    prepare()
-                    start()
-                }
-                mediaPlayer = player
-            } catch (_: Exception) {
-                try {
-                    val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    mediaPlayer = MediaPlayer().apply {
-                        setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ALARM)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build()
-                        )
-                        setDataSource(this@PrayerAlarmActivity, uri)
-                        isLooping = true
-                        prepare()
-                        start()
-                    }
-                } catch (_: Exception) {
-                }
-            }
-        }
-
-        if (soundMode == "sound" || soundMode == "vibrate") {
-            try {
-                val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                    vm?.defaultVibrator
-                } else {
-                    @Suppress("DEPRECATION")
-                    getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                }
-                vibrator = vib
-                val pattern = longArrayOf(0, 600, 450, 600, 900)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vib?.vibrate(VibrationEffect.createWaveform(pattern, 0))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vib?.vibrate(pattern, 0)
-                }
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    private fun stopPlaybackOnly() {
-        try {
-            mediaPlayer?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            mediaPlayer?.release()
-        } catch (_: Exception) {
-        }
-        mediaPlayer = null
-        try {
-            vibrator?.cancel()
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun dismissAlarm(alarmId: Int) {
-        autoStopHandler.removeCallbacks(autoStopRunnable)
-        stopPlaybackOnly()
-        try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            nm?.cancel(alarmId)
-        } catch (_: Exception) {
-        }
-        finish()
-    }
-
-    private fun snoozeFiveMinutes(
-        alarmId: Int,
-        title: String,
-        masjidName: String,
-        prayerLabel: String,
-        jamaatDisplay: String,
-        soundMode: String
-    ) {
-        dismissAlarm(alarmId)
-        PrayerAlarmReceiver.scheduleNativeAlarm(
-            context = applicationContext,
-            id = alarmId + 50000,
-            triggerAtMs = System.currentTimeMillis() + 5 * 60 * 1000L,
-            title = "Snoozed: $title",
-            body = "Jamaat at $jamaatDisplay",
-            masjidName = masjidName,
-            prayerLabel = prayerLabel,
-            jamaatDisplay = jamaatDisplay,
-            soundMode = soundMode,
-            persist = false
-        )
+        frame.addView(root)
+        setContentView(frame)
     }
 
     override fun onDestroy() {
-        autoStopHandler.removeCallbacks(autoStopRunnable)
-        stopPlaybackOnly()
+        try {
+            unregisterReceiver(closeReceiver)
+        } catch (_: Exception) {
+        }
         super.onDestroy()
     }
 }

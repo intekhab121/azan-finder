@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/models/domain_models.dart';
@@ -49,6 +52,8 @@ class AppSessionState {
   final ActivePrayerSettings activePrayerSettings;
   final Masjid? activeMasjid;
   final NotificationPreferences notificationPreferences;
+  final String? selectedToneId;
+  final String? selectedAlertImageId;
 
   const AppSessionState({
     this.user,
@@ -68,6 +73,8 @@ class AppSessionState {
     this.activePrayerSettings = const ActivePrayerSettings(uid: ''),
     this.activeMasjid,
     this.notificationPreferences = const NotificationPreferences(),
+    this.selectedToneId,
+    this.selectedAlertImageId,
   });
 
   bool resolveUse24Hour(BuildContext context) {
@@ -96,6 +103,10 @@ class AppSessionState {
     Masjid? activeMasjid,
     bool clearActiveMasjid = false,
     NotificationPreferences? notificationPreferences,
+    String? selectedToneId,
+    bool clearSelectedTone = false,
+    String? selectedAlertImageId,
+    bool clearSelectedAlertImage = false,
   }) {
     return AppSessionState(
       user: clearUser ? null : (user ?? this.user),
@@ -117,6 +128,11 @@ class AppSessionState {
           clearActiveMasjid ? null : (activeMasjid ?? this.activeMasjid),
       notificationPreferences:
           notificationPreferences ?? this.notificationPreferences,
+      selectedToneId:
+          clearSelectedTone ? null : (selectedToneId ?? this.selectedToneId),
+      selectedAlertImageId: clearSelectedAlertImage
+          ? null
+          : (selectedAlertImageId ?? this.selectedAlertImageId),
     );
   }
 }
@@ -144,6 +160,8 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
         if (raw == 'vibrate') loadedModes[key] = PrayerAlertSoundMode.vibrate;
         if (raw == 'silent') loadedModes[key] = PrayerAlertSoundMode.silent;
       }
+      final savedToneId = prefs.getString('selected_alert_tone_id');
+      final savedImageId = prefs.getString('selected_alert_image_id');
       state = state.copyWith(
         hasLoggedInOnce: loggedOnce,
         permissionsPrompted: permPrompted,
@@ -152,9 +170,93 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
         longitude: savedLng ?? state.longitude,
         prayerModes: loadedModes,
         isGuestBrowsing: loggedOnce,
+        selectedToneId: savedToneId,
+        selectedAlertImageId: savedImageId,
       );
     } catch (_) {}
     await refresh();
+    unawaited(_syncAlertAssetsOffline());
+  }
+
+  Future<void> selectAlertTone(AlertAsset? tone) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (tone == null) {
+        await prefs.remove('selected_alert_tone_id');
+        state = state.copyWith(clearSelectedTone: true);
+      } else {
+        await prefs.setString('selected_alert_tone_id', tone.assetId);
+        state = state.copyWith(selectedToneId: tone.assetId);
+      }
+    } catch (_) {}
+    await _syncAlertAssetsOffline();
+  }
+
+  Future<void> selectAlertImage(AlertAsset? image) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (image == null) {
+        await prefs.remove('selected_alert_image_id');
+        state = state.copyWith(clearSelectedAlertImage: true);
+      } else {
+        await prefs.setString('selected_alert_image_id', image.assetId);
+        state = state.copyWith(selectedAlertImageId: image.assetId);
+      }
+    } catch (_) {}
+    await _syncAlertAssetsOffline();
+  }
+
+  Future<void> _syncAlertAssetsOffline() async {
+    try {
+      final assets = await _repo
+          .getAlertAssets()
+          .timeout(const Duration(seconds: 6));
+      final tones = assets.where((a) => a.assetType == 'tone').toList();
+      final images = assets.where((a) => a.assetType == 'image').toList();
+
+      final chosenTone = tones
+              .where((t) => t.assetId == state.selectedToneId)
+              .firstOrNull ??
+          tones.where((t) => t.isDefault).firstOrNull;
+      final chosenImg = images
+              .where((i) => i.assetId == state.selectedAlertImageId)
+              .firstOrNull ??
+          images.where((i) => i.isDefault).firstOrNull;
+
+      final dir = await getApplicationDocumentsDirectory();
+      String tonePath = '';
+      if (chosenTone != null && chosenTone.fileUrl.startsWith('http')) {
+        final f = File('${dir.path}/alert_tone_${chosenTone.assetId}.audio');
+        if (!await f.exists() || await f.length() < 512) {
+          final res = await http
+              .get(Uri.parse(chosenTone.fileUrl))
+              .timeout(const Duration(seconds: 20));
+          if (res.statusCode == 200 && res.bodyBytes.length > 512) {
+            await f.writeAsBytes(res.bodyBytes, flush: true);
+          }
+        }
+        if (await f.exists() && await f.length() > 512) tonePath = f.path;
+      }
+
+      String imagePath = '';
+      if (chosenImg != null && chosenImg.fileUrl.startsWith('http')) {
+        final f = File('${dir.path}/alert_image_${chosenImg.assetId}.img');
+        if (!await f.exists() || await f.length() < 512) {
+          final res = await http
+              .get(Uri.parse(chosenImg.fileUrl))
+              .timeout(const Duration(seconds: 20));
+          if (res.statusCode == 200 && res.bodyBytes.length > 512) {
+            await f.writeAsBytes(res.bodyBytes, flush: true);
+          }
+        }
+        if (await f.exists() && await f.length() > 512) imagePath = f.path;
+      }
+
+      await updateNativeAlertAssetsConfig(
+        tonePath: tonePath,
+        imagePath: imagePath,
+      );
+    } catch (_) {}
   }
 
   Future<void> refresh({bool showFullScreenLoader = false}) async {
@@ -508,6 +610,10 @@ final tasbihDuasProvider = FutureProvider<List<TasbihDua>>((ref) async {
 
 final hadithBooksProvider = FutureProvider<List<HadithBook>>((ref) async {
   return ref.watch(repositoryProvider).getHadithBooks();
+});
+
+final alertAssetsProvider = FutureProvider<List<AlertAsset>>((ref) async {
+  return ref.watch(repositoryProvider).getAlertAssets();
 });
 
 final appSessionProvider =

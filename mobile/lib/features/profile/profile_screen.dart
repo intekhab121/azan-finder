@@ -11,6 +11,7 @@ import '../../core/widgets/status_badges.dart';
 import '../masjid/create_masjid_screen.dart';
 import '../masjid/mosque_admin_dashboard.dart';
 import '../organizations/organization_admin_dashboard.dart';
+import '../super_admin/alert_assets_screen.dart';
 import '../super_admin/super_admin_dashboard.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -458,6 +459,22 @@ class ProfileScreen extends ConsumerWidget {
                             .updateNotificationPrefs(
                               prefs.copyWith(generalNotificationsEnabled: v),
                             ),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.music_note_rounded,
+                            color: AppColors.primarySage),
+                        title: const Text('Prayer Alert Tone & Screen'),
+                        subtitle: const Text(
+                          'Choose Azan audio tone & full-screen alert image',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const AlertAssetsScreen(),
+                          ),
+                        ),
                       ),
                     ],
                   ),

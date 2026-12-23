@@ -187,4 +187,9 @@ abstract class SmartMasjidRepository {
   Future<List<QuranBookmark>> getQuranBookmarks(String uid);
   Future<QuranBookmark> addQuranBookmark(QuranBookmark bookmark);
   Future<void> deleteQuranBookmark(String bookmarkId);
+
+  // Alert Tones & Full-Screen Images (Super Admin managed, Users can select)
+  Future<List<AlertAsset>> getAlertAssets({String? assetType});
+  Future<AlertAsset> upsertAlertAsset(AlertAsset asset);
+  Future<void> deleteAlertAsset(String assetId);
 }

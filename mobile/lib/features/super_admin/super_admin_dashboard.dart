@@ -6,6 +6,7 @@ import '../../core/models/domain_models.dart';
 import '../../core/utils/error_formatter.dart';
 import '../hadith/hadith_books_screen.dart';
 import '../masjid/masjid_detail_screen.dart';
+import 'alert_assets_screen.dart';
 
 class SuperAdminDashboard extends ConsumerStatefulWidget {
   const SuperAdminDashboard({super.key});
@@ -139,6 +140,30 @@ class _SuperAdminDashboardState extends ConsumerState<SuperAdminDashboard> {
                     context,
                     MaterialPageRoute(
                         builder: (_) => const HadithBooksScreen()),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Card(
+                color: AppColors.softMintTint,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppColors.primarySage,
+                    child: Icon(Icons.notifications_active_rounded,
+                        color: Colors.white),
+                  ),
+                  title: const Text(
+                    'Manage Alert Tones & Screen Images',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: const Text(
+                    'Upload Azan audio tones & full-screen alert wallpapers for users.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const AlertAssetsScreen(adminMode: true)),
                   ),
                 ),
               ),
