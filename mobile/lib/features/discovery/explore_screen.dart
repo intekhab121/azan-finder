@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
@@ -49,6 +50,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     _debounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _openAllOnGoogleMaps(AppSessionState session) async {
+    final q = _searchCtrl.text.trim();
+    final url = q.isNotEmpty
+        ? 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent('$q masjid near ${session.latitude},${session.longitude}')}'
+        : 'https://www.google.com/maps/search/masjid/@${session.latitude},${session.longitude},15z';
+    final uri = Uri.parse(url);
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && mounted) {
+      await launchUrl(uri, mode: LaunchMode.platformDefault);
+    }
   }
 
   Future<void> _searchByAreaOrQuery() async {
@@ -352,14 +365,17 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           Expanded(
             child: _mapMode
                 ? _buildMapView(session, visibleItems)
-                : _buildListView(visibleItems),
+                : _buildListView(session, visibleItems),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildListView(List<DiscoveryMosqueItem> items) {
+  Widget _buildListView(
+    AppSessionState session,
+    List<DiscoveryMosqueItem> items,
+  ) {
     if (!_loading && items.isEmpty) {
       return Center(
         child: Padding(
@@ -376,12 +392,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Try tapping the globe icon to locate that neighborhood on the map, or suggest adding a missing masjid.',
+                'You can view every nearby masjid on Google Maps, or suggest adding a missing masjid here.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
               ),
               const SizedBox(height: 14),
               FilledButton.icon(
+                onPressed: () => _openAllOnGoogleMaps(session),
+                icon: const Icon(Icons.map_rounded),
+                label: const Text('View All on Google Maps'),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const CreateMasjidScreen()),
@@ -397,8 +419,22 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
 
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      itemCount: items.length,
+      itemCount: items.length + 1,
       itemBuilder: (_, i) {
+        if (i == items.length) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: OutlinedButton.icon(
+              onPressed: () => _openAllOnGoogleMaps(session),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: AppColors.softMintTint,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: const Text('View All Nearby on Google Maps'),
+            ),
+          );
+        }
         final item = items[i];
         return _MosqueResultCard(item: item);
       },
@@ -497,6 +533,20 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               ],
             ),
           ],
+        ),
+        Positioned(
+          top: 10,
+          left: 10,
+          child: ActionChip(
+            avatar: const Icon(Icons.open_in_new_rounded,
+                size: 15, color: AppColors.primarySage),
+            label: const Text(
+              'Google Maps',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+            ),
+            backgroundColor: Colors.white.withValues(alpha: 0.94),
+            onPressed: () => _openAllOnGoogleMaps(session),
+          ),
         ),
         Positioned(
           top: 10,
