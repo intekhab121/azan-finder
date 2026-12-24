@@ -586,17 +586,13 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         }
       }
 
-      // B. Multi-mirror Overpass + Photon merged together so Indian cities show full local mosques even without Billing
+      // B. Multi-mirror fast indexed Overpass + Photon merged together (100% free, zero billing)
       if (fetched.length < 10) {
         final overpass =
             '[out:json][timeout:10];('
-            'node["amenity"="place_of_worship"]["religion"="muslim"](around:15000,$lat,$lng);'
-            'way["amenity"="place_of_worship"]["religion"="muslim"](around:15000,$lat,$lng);'
-            'node["building"="mosque"](around:15000,$lat,$lng);'
-            'way["building"="mosque"](around:15000,$lat,$lng);'
-            'node["amenity"="place_of_worship"]["name"~"masjid|mosque|masjeed|jama|eidgah|jamia",i](around:15000,$lat,$lng);'
-            'way["amenity"="place_of_worship"]["name"~"masjid|mosque|masjeed|jama|eidgah|jamia",i](around:15000,$lat,$lng);'
-            ');out center 60;';
+            'nwr["amenity"="place_of_worship"]["religion"="muslim"](around:20000,$lat,$lng);'
+            'nwr["building"="mosque"](around:20000,$lat,$lng);'
+            ');out center 100;';
 
         const mirrors = [
           'https://overpass-api.de/api/interpreter',
@@ -655,61 +651,65 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
           } catch (_) {}
         }
 
-        // C. Also query Photon for nearby "masjid" & "mosque" entries (catches towns/villages missing amenity tags)
-        for (final term in const ['masjid', 'mosque']) {
-          try {
-            final uri = Uri.https('photon.komoot.io', '/api/', {
-              'q': term,
-              'lat': lat.toString(),
-              'lon': lng.toString(),
-              'limit': '25',
-            });
-            final res = await http
-                .get(uri, headers: const {'User-Agent': 'AzanFinderApp/1.0'})
-                .timeout(const Duration(seconds: 5));
-            if (res.statusCode == 200) {
-              final data = jsonDecode(res.body) as Map<String, dynamic>;
-              for (final f in (data['features'] as List? ?? const [])) {
-                final coords = f['geometry']?['coordinates'] as List?;
-                final props = f['properties'] as Map<String, dynamic>? ?? {};
-                if (coords == null || coords.length < 2) continue;
-                final pLng = (coords[0] as num).toDouble();
-                final pLat = (coords[1] as num).toDouble();
-                if (GeoUtils.haversineMeters(lat, lng, pLat, pLng) > 25000) {
-                  continue;
+        // C. Query Photon in parallel for nearby masjid/mosque/jama/eidgah entries (skipping highways)
+        await Future.wait([
+          for (final term in const ['masjid', 'mosque', 'jama masjid', 'eidgah'])
+            () async {
+              try {
+                final uri = Uri.https('photon.komoot.io', '/api/', {
+                  'q': term,
+                  'lat': lat.toString(),
+                  'lon': lng.toString(),
+                  'limit': '25',
+                });
+                final res = await http
+                    .get(uri, headers: const {'User-Agent': 'AzanFinderApp/1.0'})
+                    .timeout(const Duration(seconds: 5));
+                if (res.statusCode == 200) {
+                  final data = jsonDecode(res.body) as Map<String, dynamic>;
+                  for (final f in (data['features'] as List? ?? const [])) {
+                    final coords = f['geometry']?['coordinates'] as List?;
+                    final props = f['properties'] as Map<String, dynamic>? ?? {};
+                    if (coords == null || coords.length < 2) continue;
+                    if (props['osm_key'] == 'highway') continue;
+                    final pLng = (coords[0] as num).toDouble();
+                    final pLat = (coords[1] as num).toDouble();
+                    if (GeoUtils.haversineMeters(lat, lng, pLat, pLng) > 25000) {
+                      continue;
+                    }
+                    final alreadyNear = fetched.values.any(
+                      (e) =>
+                          GeoUtils.haversineMeters(
+                            e.latitude,
+                            e.longitude,
+                            pLat,
+                            pLng,
+                          ) <
+                          60,
+                    );
+                    if (alreadyNear) continue;
+                    final id = 'photon_${props['osm_id'] ?? '${pLat}_$pLng'}';
+                    fetched.putIfAbsent(
+                      id,
+                      () => ExternalPlace(
+                        googlePlaceId: id,
+                        name: (props['name'] ?? 'Unlisted Masjid').toString(),
+                        address: [
+                          props['street'],
+                          props['city'] ?? props['district'],
+                          props['state'],
+                        ]
+                            .where((e) => e != null && e.toString().isNotEmpty)
+                            .join(', '),
+                        latitude: pLat,
+                        longitude: pLng,
+                      ),
+                    );
+                  }
                 }
-                final alreadyNear = fetched.values.any(
-                  (e) =>
-                      GeoUtils.haversineMeters(
-                        e.latitude,
-                        e.longitude,
-                        pLat,
-                        pLng,
-                      ) <
-                      60,
-                );
-                if (alreadyNear) continue;
-                final id = 'photon_${props['osm_id'] ?? '${pLat}_$pLng'}';
-                fetched.putIfAbsent(
-                  id,
-                  () => ExternalPlace(
-                    googlePlaceId: id,
-                    name: (props['name'] ?? 'Unlisted Masjid').toString(),
-                    address: [
-                      props['street'],
-                      props['city'] ?? props['district'],
-                      props['state'],
-                    ]
-                        .where((e) => e != null && e.toString().isNotEmpty)
-                        .join(', '),
-                    latitude: pLat,
-                    longitude: pLng,
-                  ),
-                );
-              }
-            }
-          } catch (_) {}
-        }
+              } catch (_) {}
+            }(),
+        ]);
       }
 
       places = fetched.values.toList();
