@@ -677,7 +677,7 @@ class _MosqueResultCard extends ConsumerWidget {
           child: Row(
             children: [
               MosqueThumbnail(
-                photoUrl: item.masjid?.photoUrl,
+                photoUrl: item.masjid?.displayPhotoUrl,
                 size: 58,
                 isVerified: item.isVerified,
               ),
@@ -753,7 +753,7 @@ class _MosqueResultCard extends ConsumerWidget {
                               address: item.address,
                               latitude: item.latitude,
                               longitude: item.longitude,
-                              photoUrl: item.masjid?.photoUrl,
+                              photoUrl: item.masjid?.displayPhotoUrl,
                               isVerified: item.isVerified,
                             ),
                           ),

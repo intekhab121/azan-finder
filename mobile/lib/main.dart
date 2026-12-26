@@ -9,6 +9,7 @@ import 'core/config/supabase_config.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/community/community_screen.dart';
 import 'features/home/home_screen.dart';
+import 'features/onboarding/guide_video_screen.dart';
 import 'features/permissions/permissions_setup_screen.dart';
 import 'features/profile/profile_screen.dart';
 
@@ -33,6 +34,8 @@ class SmartMasjidNetworkApp extends ConsumerWidget {
     final session = ref.watch(appSessionProvider);
     final hasEntered = session.user != null ||
         (session.isGuestBrowsing && session.hasLoggedInOnce);
+    final needsGuideVideo =
+        session.user != null && !session.guideVideoSeen;
     final needsPermissions =
         session.user != null && !session.permissionsPrompted;
 
@@ -43,6 +46,8 @@ class SmartMasjidNetworkApp extends ConsumerWidget {
       );
     } else if (!hasEntered) {
       homeWidget = const AuthScreen();
+    } else if (needsGuideVideo) {
+      homeWidget = const GuideVideoScreen();
     } else if (needsPermissions) {
       homeWidget = const PermissionsSetupScreen();
     } else {

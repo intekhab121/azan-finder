@@ -115,7 +115,7 @@ class _MyMasjidsScreenState extends ConsumerState<MyMasjidsScreen> {
                       Row(
                         children: [
                           MosqueThumbnail(
-                            photoUrl: activeMasjid.photoUrl,
+                            photoUrl: activeMasjid.displayPhotoUrl,
                             size: 62,
                             isVerified: activeMasjid.isVerified,
                           ),
@@ -454,7 +454,7 @@ class _MyMasjidsScreenState extends ConsumerState<MyMasjidsScreen> {
                   child: Row(
                     children: [
                       MosqueThumbnail(
-                        photoUrl: m.photoUrl,
+                        photoUrl: m.displayPhotoUrl,
                         size: 56,
                         isVerified: m.isVerified,
                       ),

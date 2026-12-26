@@ -5,6 +5,22 @@ import 'dart:io';
 class ErrorFormatter {
   ErrorFormatter._();
 
+  /// Strips spaces, newlines, zero-width spaces, and directional marks that
+  /// Android/iOS keyboards or clipboard copies often inject into email inputs.
+  static String normalizeEmail(String raw) {
+    return raw
+        .replaceAll(
+          RegExp(r'[\s\u00A0\u200B-\u200F\u202A-\u202E\u2060\uFEFF]'),
+          '',
+        )
+        .toLowerCase();
+  }
+
+  static bool isValidEmail(String raw) {
+    final email = normalizeEmail(raw);
+    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
+  }
+
   static String friendly(Object error) {
     final raw = error.toString().trim();
     final lower = raw.toLowerCase();
@@ -25,6 +41,10 @@ class ErrorFormatter {
     if (lower.contains('invalid login credentials') ||
         lower.contains('invalid_credentials')) {
       return 'Incorrect email or password. Please check and try again.';
+    }
+    if (lower.contains('email_address_invalid') ||
+        (lower.contains('email') && lower.contains('invalid'))) {
+      return 'Please enter a valid email address without spaces (e.g. name@gmail.com).';
     }
     if (lower.contains('user already registered') ||
         lower.contains('already exists')) {

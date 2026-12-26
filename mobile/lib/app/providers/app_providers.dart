@@ -38,6 +38,7 @@ class AppSessionState {
   final AppUser? user;
   final bool isGuestBrowsing;
   final bool hasLoggedInOnce;
+  final bool guideVideoSeen;
   final bool permissionsPrompted;
   final String cityName;
   final Locale locale;
@@ -59,6 +60,7 @@ class AppSessionState {
     this.user,
     this.isGuestBrowsing = false,
     this.hasLoggedInOnce = false,
+    this.guideVideoSeen = true,
     this.permissionsPrompted = false,
     this.cityName = 'Darbhanga',
     this.locale = const Locale('en'),
@@ -88,6 +90,7 @@ class AppSessionState {
     bool clearUser = false,
     bool? isGuestBrowsing,
     bool? hasLoggedInOnce,
+    bool? guideVideoSeen,
     bool? permissionsPrompted,
     String? cityName,
     Locale? locale,
@@ -112,6 +115,7 @@ class AppSessionState {
       user: clearUser ? null : (user ?? this.user),
       isGuestBrowsing: isGuestBrowsing ?? this.isGuestBrowsing,
       hasLoggedInOnce: hasLoggedInOnce ?? this.hasLoggedInOnce,
+      guideVideoSeen: guideVideoSeen ?? this.guideVideoSeen,
       permissionsPrompted: permissionsPrompted ?? this.permissionsPrompted,
       cityName: cityName ?? this.cityName,
       locale: locale ?? this.locale,
@@ -150,6 +154,7 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final loggedOnce = prefs.getBool('has_logged_in_once') ?? false;
+      final guideSeen = prefs.getBool('guide_video_seen') ?? false;
       final permPrompted = prefs.getBool('permissions_prompted') ?? false;
       final savedCity = prefs.getString('selected_city');
       final savedLat = prefs.getDouble('selected_lat');
@@ -164,6 +169,7 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
       final savedImageId = prefs.getString('selected_alert_image_id');
       state = state.copyWith(
         hasLoggedInOnce: loggedOnce,
+        guideVideoSeen: guideSeen,
         permissionsPrompted: permPrompted,
         cityName: savedCity ?? state.cityName,
         latitude: savedLat ?? state.latitude,
@@ -537,6 +543,14 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
       await prefs.setBool('has_logged_in_once', true);
     } catch (_) {}
     state = state.copyWith(hasLoggedInOnce: true);
+  }
+
+  Future<void> completeGuideVideo() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('guide_video_seen', true);
+    } catch (_) {}
+    state = state.copyWith(guideVideoSeen: true);
   }
 
   Future<void> completePermissionsPrompt() async {

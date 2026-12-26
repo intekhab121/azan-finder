@@ -11,8 +11,12 @@ import 'package:smart_masjid_network/core/models/domain_models.dart';
 import 'package:smart_masjid_network/core/repositories/local_test_repository.dart';
 import 'package:smart_masjid_network/core/services/prayer_notification_scheduler.dart';
 import 'package:smart_masjid_network/core/utils/error_formatter.dart' as app_err;
+import 'package:smart_masjid_network/core/widgets/announcement_feed_widgets.dart';
 import 'package:smart_masjid_network/features/hadith/hadith_books_screen.dart';
+import 'package:smart_masjid_network/features/masjid/masjid_detail_screen.dart';
 import 'package:smart_masjid_network/features/masjid/mosque_admin_dashboard.dart';
+import 'package:smart_masjid_network/features/onboarding/guide_video_screen.dart';
+import 'package:smart_masjid_network/features/organizations/organization_detail_screen.dart';
 import 'package:smart_masjid_network/features/profile/profile_screen.dart';
 import 'package:smart_masjid_network/features/quran/quran_index_data.dart';
 import 'package:smart_masjid_network/features/super_admin/alert_assets_screen.dart';
@@ -422,10 +426,14 @@ void main() {
         expect(find.text('Azan Finder'), findsOneWidget);
         expect(find.text('Sign in'), findsWidgets);
 
-        // Sign in transitions to Permissions Setup Screen first
+        // Sign in transitions to First-Time Guide Video Screen first
         await tester.enterText(find.byType(TextField).first, 'ahmad@smartmasjid.in');
         await tester.enterText(find.byType(TextField).last, 'password123');
         await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Welcome to Azan Finder'), findsOneWidget);
+        await tester.tap(find.text('Continue to App'));
         await tester.pumpAndSettle();
 
         expect(find.text('Enable Essential Permissions'), findsOneWidget);
@@ -729,6 +737,143 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Add Tone'), findsOneWidget);
         await tester.pump(const Duration(seconds: 7));
+      },
+    );
+
+    testWidgets(
+      'New fixes: email normalization, masjid gallery photo fallback, masjid community, org detail, guide video',
+      (tester) async {
+        // 1. Email normalization strips invisible keyboard spaces & validates Gmail
+        expect(
+          app_err.ErrorFormatter.normalizeEmail('  Test.User\u200B@Gmail.com \u00A0'),
+          'test.user@gmail.com',
+        );
+        expect(
+          app_err.ErrorFormatter.isValidEmail('NewUser\u200B@gmail.com '),
+          isTrue,
+        );
+        expect(
+          app_err.ErrorFormatter.isValidEmail('invalid-email'),
+          isFalse,
+        );
+        expect(
+          app_err.ErrorFormatter.friendly('AuthApiException(email_address_invalid)'),
+          contains('valid email address'),
+        );
+
+        // 2. Masjid displayPhotoUrl falls back to galleryUrls[0] when photoUrl is null
+        const masjidGalleryOnly = Masjid(
+          masjidId: 'm_gallery_only',
+          name: 'Noor Masjid',
+          photoUrl: null,
+          galleryUrls: ['https://example.com/gallery1.jpg'],
+          address: 'Main Road',
+          state: 'Bihar',
+          district: 'Darbhanga',
+          city: 'Darbhanga',
+          locality: 'Laheriasarai',
+          latitude: 26.15,
+          longitude: 85.89,
+          geohash: 'tuv',
+          verificationStatus: VerificationStatus.verified,
+          primaryAdminUid: 'u_admin',
+          contactName: 'Imam',
+          contactPhone: '+919999999999',
+        );
+        expect(
+          masjidGalleryOnly.displayPhotoUrl,
+          'https://example.com/gallery1.jpg',
+        );
+        expect(isVideoMediaUrl('https://cdn.site/clip.mp4?token=123'), isTrue);
+        expect(isVideoMediaUrl('https://cdn.site/pic.jpg'), isFalse);
+
+        // 3. MasjidDetailScreen shows Masjid Community section
+        final repo = LocalSmartMasjidRepository();
+        final testScheduler =
+            PrayerNotificationScheduler(RecordingNotificationDriver());
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const MasjidDetailScreen(masjidId: 'm_lal_1'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Community'), findsWidgets);
+
+        // 4. OrganizationDetailScreen opens cleanly & renders foundation messages
+        const testOrg = Organization(
+          organizationId: 'org_test',
+          name: 'Al-Noor Foundation',
+          category: 'foundation',
+          description: 'Islamic community & education center',
+          address: 'Sabzibagh',
+          city: 'Patna',
+          state: 'Bihar',
+          contactEmail: 'info@alnoor.org',
+          contactPhone: '+911111111111',
+          verificationStatus: VerificationStatus.verified,
+          followerCount: 12,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: OrganizationDetailScreen(
+                organizationId: testOrg.organizationId,
+                initialOrganization: testOrg,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Al-Noor Foundation'), findsOneWidget);
+        expect(find.textContaining('Official Messages'), findsOneWidget);
+
+        // 5. ProfileScreen includes Watch App Guide Video & GuideVideoScreen builds cleanly
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const ProfileScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Watch App Guide Video'), findsOneWidget);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const GuideVideoScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Welcome to Azan Finder'), findsOneWidget);
+        expect(find.text('Continue to App'), findsOneWidget);
       },
     );
   });

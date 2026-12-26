@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../config/maps_config.dart';
 import '../models/domain_models.dart';
 import '../utils/dedup_engine.dart';
+import '../utils/error_formatter.dart';
 import '../utils/geo_utils.dart';
 import 'smart_masjid_repository.dart';
 
@@ -80,10 +81,11 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
 
   @override
   Future<AppUser> signInWithEmail(String email, String password) async {
+    final cleanEmail = ErrorFormatter.normalizeEmail(email);
     try {
       final res = await _withTlsRetry(
         () => _client.auth.signInWithPassword(
-          email: email.trim(),
+          email: cleanEmail,
           password: password,
         ),
       );
@@ -91,12 +93,12 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         throw StateError('Sign in failed. Please check your email and password.');
       }
       return (await getCurrentUser()) ??
-          AppUser(uid: res.user!.id, displayName: 'Namazi', email: email.trim());
+          AppUser(uid: res.user!.id, displayName: 'Namazi', email: cleanEmail);
     } on AuthException catch (e) {
       if (e.code == 'email_not_confirmed' ||
           e.message.toLowerCase().contains('email not confirmed')) {
         throw EmailConfirmationRequiredException(
-          email.trim(),
+          cleanEmail,
           'Your email is not confirmed yet. Check your inbox for the verification link, or tap "Resend Confirmation Email" below.',
         );
       }
@@ -110,10 +112,11 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     String email,
     String password,
   ) async {
+    final cleanEmail = ErrorFormatter.normalizeEmail(email);
     try {
       final res = await _withTlsRetry(
         () => _client.auth.signUp(
-          email: email.trim(),
+          email: cleanEmail,
           password: password,
           data: {'display_name': name.trim()},
         ),
@@ -125,7 +128,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         // Trigger 0007 auto-confirmed email on insert -> sign in immediately!
         await _withTlsRetry(
           () => _client.auth.signInWithPassword(
-            email: email.trim(),
+            email: cleanEmail,
             password: password,
           ),
         );
@@ -134,7 +137,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
           AppUser(
             uid: res.user!.id,
             displayName: name.trim(),
-            email: email.trim(),
+            email: cleanEmail,
           );
     } on AuthException catch (e) {
       throw StateError(e.message);
@@ -146,7 +149,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     await _withTlsRetry(
       () => _client.auth.resend(
         type: OtpType.signup,
-        email: email.trim(),
+        email: ErrorFormatter.normalizeEmail(email),
       ),
     );
   }
@@ -1037,8 +1040,80 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     var q = _client.from('announcements').select().eq('status', 'active');
     if (sourceType != null) q = q.eq('source_type', sourceType);
     if (sourceId != null) q = q.eq('source_id', sourceId);
-    final rows = await q.order('created_at', ascending: false).limit(30);
-    return rows.map(_announcementFromRow).toList();
+    final rows = await q.order('created_at', ascending: false).limit(40);
+    final raw = rows.map(_announcementFromRow).toList();
+
+    // Backfill sourceAvatarUrl for any posts that lack a stored avatar URL
+    final missingMasjidIds = raw
+        .where((a) =>
+            a.sourceType == 'masjid' &&
+            (a.sourceAvatarUrl == null || a.sourceAvatarUrl!.isEmpty))
+        .map((a) => a.sourceId)
+        .toSet()
+        .toList();
+    final missingOrgIds = raw
+        .where((a) =>
+            a.sourceType == 'organization' &&
+            (a.sourceAvatarUrl == null || a.sourceAvatarUrl!.isEmpty))
+        .map((a) => a.sourceId)
+        .toSet()
+        .toList();
+
+    final avatarMap = <String, String>{};
+    if (missingMasjidIds.isNotEmpty) {
+      try {
+        final mRows = await _client
+            .from('masjids')
+            .select('masjid_id, photo_url, gallery_urls')
+            .inFilter('masjid_id', missingMasjidIds);
+        for (final r in mRows) {
+          final p = r['photo_url'] as String?;
+          final g = (r['gallery_urls'] as List?)?.cast<String>() ?? const [];
+          final url = (p != null && p.isNotEmpty)
+              ? p
+              : (g.isNotEmpty ? g.first : '');
+          if (url.isNotEmpty) {
+            avatarMap['masjid:${r['masjid_id']}'] = url;
+          }
+        }
+      } catch (_) {}
+    }
+    if (missingOrgIds.isNotEmpty) {
+      try {
+        final oRows = await _client
+            .from('organizations')
+            .select('organization_id, logo_url')
+            .inFilter('organization_id', missingOrgIds);
+        for (final r in oRows) {
+          final l = r['logo_url'] as String?;
+          if (l != null && l.isNotEmpty) {
+            avatarMap['organization:${r['organization_id']}'] = l;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (avatarMap.isEmpty) return raw;
+    return [
+      for (final a in raw)
+        if (a.sourceAvatarUrl == null || a.sourceAvatarUrl!.isEmpty)
+          Announcement(
+            announcementId: a.announcementId,
+            sourceType: a.sourceType,
+            sourceId: a.sourceId,
+            sourceName: a.sourceName,
+            sourceAvatarUrl: avatarMap['${a.sourceType}:${a.sourceId}'],
+            authorUid: a.authorUid,
+            category: a.category,
+            title: a.title,
+            description: a.description,
+            mediaUrls: a.mediaUrls,
+            isImportantPush: a.isImportantPush,
+            createdAt: a.createdAt,
+          )
+        else
+          a,
+    ];
   }
 
   @override
@@ -1055,20 +1130,27 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     if (uid == null) throw StateError('Sign in required.');
 
     String sourceName = sourceId;
+    String? sourceAvatarUrl;
     if (sourceType == 'masjid') {
       final m = await _client
           .from('masjids')
-          .select('name')
+          .select('name, photo_url, gallery_urls')
           .eq('masjid_id', sourceId)
           .single();
       sourceName = m['name'] as String;
+      final p = m['photo_url'] as String?;
+      final g = (m['gallery_urls'] as List?)?.cast<String>() ?? const [];
+      sourceAvatarUrl =
+          (p != null && p.isNotEmpty) ? p : (g.isNotEmpty ? g.first : null);
     } else {
       final o = await _client
           .from('organizations')
-          .select('name')
+          .select('name, logo_url')
           .eq('organization_id', sourceId)
           .single();
       sourceName = o['name'] as String;
+      final l = o['logo_url'] as String?;
+      sourceAvatarUrl = (l != null && l.isNotEmpty) ? l : null;
     }
 
     final id = 'ann_${_uuid.v4().substring(0, 8)}';
@@ -1079,6 +1161,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
           'source_type': sourceType,
           'source_id': sourceId,
           'source_name': sourceName,
+          if (sourceAvatarUrl != null) 'source_avatar_url': sourceAvatarUrl,
           'author_uid': uid,
           'category': category,
           'title': title.trim(),
@@ -1642,6 +1725,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         sourceType: r['source_type'] as String,
         sourceId: r['source_id'] as String,
         sourceName: r['source_name'] as String,
+        sourceAvatarUrl: r['source_avatar_url'] as String?,
         authorUid: (r['author_uid'] ?? '') as String,
         category: r['category'] as String,
         title: r['title'] as String,

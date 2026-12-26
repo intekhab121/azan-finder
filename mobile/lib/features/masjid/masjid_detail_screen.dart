@@ -5,36 +5,55 @@ import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/utils/time_utils.dart';
+import '../../core/widgets/announcement_feed_widgets.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
 import '../discovery/directions_screen.dart';
 import 'prayer_times_screen.dart';
 
-class MasjidDetailScreen extends ConsumerWidget {
+class MasjidDetailScreen extends ConsumerStatefulWidget {
   final String masjidId;
 
   const MasjidDetailScreen({super.key, required this.masjidId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MasjidDetailScreen> createState() => _MasjidDetailScreenState();
+}
+
+class _MasjidDetailScreenState extends ConsumerState<MasjidDetailScreen> {
+  int _reloadSeed = 0;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final session = ref.watch(appSessionProvider);
     final repo = ref.watch(repositoryProvider);
 
     return Scaffold(
-      body: FutureBuilder<Masjid?>(
-        future: repo.getMasjidById(masjidId),
+      body: FutureBuilder<(Masjid?, List<Announcement>)>(
+        key: ValueKey('masjid_${widget.masjidId}_$_reloadSeed'),
+        future: Future.wait([
+          repo.getMasjidById(widget.masjidId),
+          repo.getAnnouncementsFeed(
+            sourceType: 'masjid',
+            sourceId: widget.masjidId,
+          ),
+        ]).then((res) => (res[0] as Masjid?, res[1] as List<Announcement>)),
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          final masjid = snap.data;
+          final masjid = snap.data?.$1;
+          final communityPosts = snap.data?.$2 ?? const <Announcement>[];
           if (masjid == null) {
             return const Center(child: Text('Masjid not found.'));
           }
 
           final isFollowed = session.followedMasjids
               .any((m) => m.masjidId == masjid.masjidId);
+          final isAdmin = session.user != null &&
+              (session.user!.uid == masjid.primaryAdminUid ||
+                  session.user!.role == UserRole.superAdmin);
           final next = masjid.timings != null
               ? TimeUtils.computeNextJamaat(masjid.timings!)
               : null;
@@ -69,7 +88,7 @@ class MasjidDetailScreen extends ConsumerWidget {
                           color: AppColors.unlistedRed,
                         ),
                         onPressed: () =>
-                            _showReportDialog(context, ref, masjid.masjidId),
+                            _showReportDialog(context, masjid.masjidId),
                       ),
                     ),
                   ),
@@ -79,7 +98,7 @@ class MasjidDetailScreen extends ConsumerWidget {
                     height: 220,
                     child: Center(
                       child: MosqueThumbnail(
-                        photoUrl: masjid.photoUrl,
+                        photoUrl: masjid.displayPhotoUrl,
                         size: 96,
                         isVerified: masjid.isVerified,
                       ),
@@ -219,7 +238,7 @@ class MasjidDetailScreen extends ConsumerWidget {
                                   address: '${masjid.address}, ${masjid.city}',
                                   latitude: masjid.latitude,
                                   longitude: masjid.longitude,
-                                  photoUrl: masjid.photoUrl,
+                                  photoUrl: masjid.displayPhotoUrl,
                                   isVerified: masjid.isVerified,
                                 ),
                               ),
@@ -265,6 +284,96 @@ class MasjidDetailScreen extends ConsumerWidget {
                         ),
                       ),
                     ],
+
+                    // Dedicated Masjid Community Group Section (visible from My Masjids & Near Me)
+                    const SizedBox(height: 22),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.groups_rounded,
+                          color: AppColors.primarySage,
+                          size: 22,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${masjid.name} Community',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        if (isAdmin && masjid.isVerified)
+                          FilledButton.tonalIcon(
+                            onPressed: () async {
+                              final ok = await showPublishNoticeSheet(
+                                context: context,
+                                ref: ref,
+                                sourceType: 'masjid',
+                                sourceId: masjid.masjidId,
+                                sourceName: masjid.name,
+                              );
+                              if (ok && mounted) {
+                                setState(() => _reloadSeed++);
+                              }
+                            },
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Post'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (communityPosts.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.softMintTint,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.softBorder),
+                        ),
+                        child: Text(
+                          isAdmin
+                              ? 'No notices published in this Masjid community yet. Tap "+ Post" to share updates, photos or videos.'
+                              : 'No community announcements posted by ${masjid.name} yet.',
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      )
+                    else
+                      for (final p in communityPosts) ...[
+                        RichAnnouncementCard(
+                          post: p,
+                          onReadMore: () =>
+                              showAnnouncementDetailDialog(context, p),
+                          onReport: () async {
+                            try {
+                              await repo.submitReport(
+                                targetType: 'announcement',
+                                targetId: p.announcementId,
+                                reason: 'Inappropriate content',
+                                details: 'Reported from Masjid Community',
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Post reported for review.'),
+                                  ),
+                                );
+                              }
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Sign in to report posts.'),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+
                     const SizedBox(height: 20),
                     Text(
                       'About This Masjid',
@@ -317,7 +426,7 @@ class MasjidDetailScreen extends ConsumerWidget {
     );
   }
 
-  void _showReportDialog(BuildContext context, WidgetRef ref, String masjidId) {
+  void _showReportDialog(BuildContext context, String masjidId) {
     final detailsCtrl = TextEditingController();
     var reason = 'Incorrect Prayer Timing';
     showDialog(

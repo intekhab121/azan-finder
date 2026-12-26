@@ -241,6 +241,16 @@ class Masjid {
 
   bool get isVerified => verificationStatus == VerificationStatus.verified;
 
+  String? get displayPhotoUrl {
+    if (photoUrl != null && photoUrl!.trim().isNotEmpty) {
+      return photoUrl!.trim();
+    }
+    for (final g in galleryUrls) {
+      if (g.trim().isNotEmpty) return g.trim();
+    }
+    return null;
+  }
+
   Masjid copyWith({
     VerificationStatus? verificationStatus,
     PrayerTimings? timings,
@@ -469,6 +479,7 @@ class Announcement {
   final String sourceType; // 'masjid' | 'organization'
   final String sourceId;
   final String sourceName;
+  final String? sourceAvatarUrl;
   final String authorUid;
   final String category;
   final String title;
@@ -482,6 +493,7 @@ class Announcement {
     required this.sourceType,
     required this.sourceId,
     required this.sourceName,
+    this.sourceAvatarUrl,
     required this.authorUid,
     required this.category,
     required this.title,
@@ -499,6 +511,7 @@ class Announcement {
       sourceType: map['sourceType'] as String? ?? 'masjid',
       sourceId: map['sourceId'] as String? ?? '',
       sourceName: map['sourceName'] as String? ?? '',
+      sourceAvatarUrl: map['sourceAvatarUrl'] as String?,
       authorUid: map['authorUid'] as String? ?? '',
       category: map['category'] as String? ?? 'community',
       title: map['title'] as String? ?? '',

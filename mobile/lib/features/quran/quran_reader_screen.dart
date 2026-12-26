@@ -491,57 +491,82 @@ class _MushafPageImageState extends State<_MushafPageImage> {
   Widget build(BuildContext context) {
     return InteractiveViewer(
       minScale: 1.0,
-      maxScale: 3.5,
-      child: Container(
-        color: const Color(0xFFFDFBF5),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 20),
-        child: _cachedFile != null
-            ? Image.file(_cachedFile!, fit: BoxFit.contain)
-            : _failed
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.menu_book_rounded,
-                        size: 52,
-                        color: AppColors.primarySage,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Mushaf Page ${widget.mushafPage}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Connect to the internet once to cache this page offline.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.textSecondary),
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.tonal(
-                        onPressed: () {
-                          setState(() => _failed = false);
-                          _load();
-                        },
-                        child: const Text('Retry Download'),
-                      ),
-                    ],
-                  )
-                : const Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircularProgressIndicator(),
-                      SizedBox(height: 10),
-                      Text(
-                        'Loading Mushaf page...',
-                        style: TextStyle(color: AppColors.textSecondary),
-                      ),
-                    ],
+      maxScale: 4.0,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Container(
+          width: constraints.maxWidth,
+          height: constraints.maxHeight,
+          color: const Color(0xFFFDFBF5),
+          child: _cachedFile != null
+              ? SingleChildScrollView(
+                  padding: EdgeInsets.only(
+                    top: MediaQuery.of(context).padding.top + 4,
+                    bottom: MediaQuery.of(context).padding.bottom + 8,
                   ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight -
+                          MediaQuery.of(context).padding.vertical -
+                          12,
+                    ),
+                    child: Center(
+                      child: Image.file(
+                        _cachedFile!,
+                        width: constraints.maxWidth,
+                        fit: BoxFit.fitWidth,
+                      ),
+                    ),
+                  ),
+                )
+              : Center(
+                  child: _failed
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.menu_book_rounded,
+                              size: 52,
+                              color: AppColors.primarySage,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Mushaf Page ${widget.mushafPage}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Connect to the internet once to cache this page offline.',
+                              textAlign: TextAlign.center,
+                              style:
+                                  TextStyle(color: AppColors.textSecondary),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton.tonal(
+                              onPressed: () {
+                                setState(() => _failed = false);
+                                _load();
+                              },
+                              child: const Text('Retry Download'),
+                            ),
+                          ],
+                        )
+                      : const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(),
+                            SizedBox(height: 10),
+                            Text(
+                              'Loading Mushaf page...',
+                              style:
+                                  TextStyle(color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                ),
+        ),
       ),
     );
   }

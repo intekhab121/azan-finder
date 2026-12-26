@@ -32,11 +32,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> _submit() async {
-    final email = _emailCtrl.text.trim();
+    final email = ErrorFormatter.normalizeEmail(_emailCtrl.text);
     final pass = _passCtrl.text;
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _error = 'Please enter a valid email address.');
+    if (!ErrorFormatter.isValidEmail(email)) {
+      setState(
+        () => _error =
+            'Please enter a valid email address without spaces (e.g. name@gmail.com).',
+      );
       return;
+    }
+    if (_emailCtrl.text != email) {
+      _emailCtrl.text = email;
     }
     if (pass.length < 6) {
       setState(() => _error = 'Password must be at least 6 characters.');
@@ -261,6 +267,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         TextField(
                           controller: _emailCtrl,
                           keyboardType: TextInputType.emailAddress,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          autofillHints: const [AutofillHints.email],
                           textInputAction: TextInputAction.next,
                           decoration: const InputDecoration(
                             hintText: 'Enter your email',

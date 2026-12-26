@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -295,6 +296,24 @@ class PrayerAlarmActivity : Activity() {
 
         frame.addView(root)
         setContentView(frame)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                startService(
+                    Intent(this, PrayerAlarmForegroundService::class.java).apply {
+                        action = PrayerAlarmForegroundService.ACTION_STOP
+                    }
+                )
+                finish()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {

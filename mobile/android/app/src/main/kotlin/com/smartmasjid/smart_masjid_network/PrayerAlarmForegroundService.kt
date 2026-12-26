@@ -5,10 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
@@ -31,6 +34,32 @@ class PrayerAlarmForegroundService : Service() {
     private var screenWakeLock: PowerManager.WakeLock? = null
     private val handler = Handler(Looper.getMainLooper())
     private val autoStopRunnable = Runnable { stopSelfCleanly() }
+    private var alarmStartedAtMs: Long = 0L
+    private var receiversRegistered: Boolean = false
+
+    private val hardwareStopReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            // Ignore initial sticky/startup noise within the first 500ms
+            if (System.currentTimeMillis() - alarmStartedAtMs < 500L) return
+
+            when (intent.action) {
+                "android.media.VOLUME_CHANGED_ACTION" -> {
+                    val newVol = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
+                    val prevVol = intent.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1)
+                    if (newVol != prevVol) {
+                        stopSelfCleanly()
+                    }
+                }
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                    val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    if (am != null && (am.ringerMode == AudioManager.RINGER_MODE_SILENT || am.ringerMode == AudioManager.RINGER_MODE_VIBRATE)) {
+                        stopSelfCleanly()
+                    }
+                }
+            }
+        }
+    }
 
     private var currentAlarmId: Int = 9001
     private var currentTitle: String = "Prayer Reminder"
@@ -59,12 +88,41 @@ class PrayerAlarmForegroundService : Service() {
         currentJamaat = intent?.getStringExtra("jamaat_display") ?: ""
         currentSoundMode = intent?.getStringExtra("sound_mode") ?: "sound"
 
+        // Respect device Silent / Do Not Disturb mode strictly:
+        // never ring aloud when the worshipper has put their phone on Silent or DND.
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        val interruptionFilter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && notificationManager != null) {
+            notificationManager.currentInterruptionFilter
+        } else {
+            NotificationManager.INTERRUPTION_FILTER_ALL
+        }
+        val isPhoneSilentOrDnd =
+            ringerMode == AudioManager.RINGER_MODE_SILENT ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                interruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE)
+
+        if (isPhoneSilentOrDnd || currentSoundMode == "silent") {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        // If device ringer is in Vibrate mode, suppress sound and allow vibrate only
+        val effectiveSoundMode = if (ringerMode == AudioManager.RINGER_MODE_VIBRATE) {
+            "vibrate"
+        } else {
+            currentSoundMode
+        }
+
         val assets = PrayerAlarmReceiver.getAlertAssetsConfig(applicationContext)
         val imagePath = assets.second
         val tonePath = assets.first
 
         ensureServiceChannel()
         acquireWakeLock()
+        registerHardwareStopReceiver()
+        alarmStartedAtMs = System.currentTimeMillis()
 
         val fullIntent = Intent(this, PrayerAlarmActivity::class.java).apply {
             this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -136,7 +194,7 @@ class PrayerAlarmForegroundService : Service() {
             startForeground(currentAlarmId, builder.build())
         }
 
-        startPlayback(currentSoundMode, tonePath)
+        startPlayback(effectiveSoundMode, tonePath)
 
         // Open full-screen activity directly when permitted
         try {
@@ -303,8 +361,36 @@ class PrayerAlarmForegroundService : Service() {
         stopSelfCleanly()
     }
 
+    private fun registerHardwareStopReceiver() {
+        if (receiversRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction("android.media.VOLUME_CHANGED_ACTION")
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(hardwareStopReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(hardwareStopReceiver, filter)
+            }
+            receiversRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterHardwareStopReceiver() {
+        if (!receiversRegistered) return
+        try {
+            unregisterReceiver(hardwareStopReceiver)
+        } catch (_: Exception) {
+        }
+        receiversRegistered = false
+    }
+
     private fun stopSelfCleanly() {
         handler.removeCallbacks(autoStopRunnable)
+        unregisterHardwareStopReceiver()
         stopPlaybackOnly()
         try {
             if (screenWakeLock?.isHeld == true) screenWakeLock?.release()
@@ -322,6 +408,7 @@ class PrayerAlarmForegroundService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(autoStopRunnable)
+        unregisterHardwareStopReceiver()
         stopPlaybackOnly()
         try {
             if (screenWakeLock?.isHeld == true) screenWakeLock?.release()

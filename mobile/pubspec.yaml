@@ -40,6 +40,7 @@ dependencies:
   uuid: ^4.5.1
   flutter_compass: ^0.8.1
   file_picker: ^13.6.3
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:
@@ -48,3 +49,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/videos/azan_finder_guide.mp4

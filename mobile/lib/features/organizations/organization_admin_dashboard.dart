@@ -5,6 +5,7 @@ import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/utils/error_formatter.dart';
+import '../../core/widgets/announcement_feed_widgets.dart';
 
 class OrganizationAdminDashboard extends ConsumerStatefulWidget {
   const OrganizationAdminDashboard({super.key});
@@ -225,70 +226,18 @@ class _OrganizationAdminDashboardState
     );
   }
 
-  void _publishOrgPost(BuildContext context, Organization org) {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    var important = true;
-
-    showDialog(
+  Future<void> _publishOrgPost(BuildContext context, Organization org) async {
+    final published = await showPublishNoticeSheet(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Official Notice — ${org.name}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Notice Title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: descCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Details'),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Important Push Notification'),
-                value: important,
-                onChanged: (v) => setLocal(() => important = v ?? false),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  await ref.read(repositoryProvider).publishAnnouncement(
-                        sourceType: 'organization',
-                        sourceId: org.organizationId,
-                        category: 'educational',
-                        title: titleCtrl.text,
-                        description: descCtrl.text,
-                        isImportantPush: important,
-                      );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        backgroundColor: AppColors.unlistedRed,
-                        content: Text(ErrorFormatter.friendly(e)),
-                      ),
-                    );
-                  }
-                }
-              },
-              child: const Text('Publish'),
-            ),
-          ],
-        ),
-      ),
+      ref: ref,
+      sourceType: 'organization',
+      sourceId: org.organizationId,
+      sourceName: org.name,
     );
+    if (published && mounted) {
+      ScaffoldMessenger.of(this.context).showSnackBar(
+        const SnackBar(content: Text('Official notice published.')),
+      );
+    }
   }
 }

@@ -6,6 +6,7 @@ import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/utils/error_formatter.dart';
 import '../../core/utils/time_utils.dart';
+import '../../core/widgets/announcement_feed_widgets.dart';
 import '../../core/widgets/mosque_artwork.dart';
 
 /// Dedicated Mosque Owner Studio designed for fast daily timing updates
@@ -686,64 +687,19 @@ class _MosqueAdminDashboardState extends ConsumerState<MosqueAdminDashboard> {
     );
   }
 
-  void _publishPostDialog(Masjid m) {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    var important = false;
-    showDialog(
+  Future<void> _publishPostDialog(Masjid m) async {
+    final published = await showPublishNoticeSheet(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Quick Notice — ${m.name}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: descCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Send Important Push Notification'),
-                value: important,
-                onChanged: (v) => setLocal(() => important = v ?? false),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await ref.read(repositoryProvider).publishAnnouncement(
-                      sourceType: 'masjid',
-                      sourceId: m.masjidId,
-                      category: important ? 'important' : 'community',
-                      title: titleCtrl.text,
-                      description: descCtrl.text,
-                      isImportantPush: important,
-                    );
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Notice published.')),
-                  );
-                }
-              },
-              child: const Text('Post'),
-            ),
-          ],
-        ),
-      ),
+      ref: ref,
+      sourceType: 'masjid',
+      sourceId: m.masjidId,
+      sourceName: m.name,
     );
+    if (published && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Notice published.')),
+      );
+    }
   }
 
   void _viewHistoryDialog(String masjidId) async {

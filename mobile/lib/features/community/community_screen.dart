@@ -2,15 +2,17 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/utils/error_formatter.dart';
+import '../../core/widgets/announcement_feed_widgets.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
+import '../masjid/masjid_detail_screen.dart';
 import '../masjid/mosque_admin_dashboard.dart';
 import '../organizations/organization_admin_dashboard.dart';
+import '../organizations/organization_detail_screen.dart';
 
 class CommunityScreen extends ConsumerStatefulWidget {
   const CommunityScreen({super.key});
@@ -22,6 +24,7 @@ class CommunityScreen extends ConsumerStatefulWidget {
 class _CommunityScreenState extends ConsumerState<CommunityScreen> {
   String _tab = 'all'; // 'all' | 'masjids' | 'foundations'
   final _searchCtrl = TextEditingController();
+  int _reloadSeed = 0;
 
   @override
   void dispose() {
@@ -34,8 +37,8 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
     final repo = ref.watch(repositoryProvider);
     final session = ref.watch(appSessionProvider);
     final uid = session.user?.uid ?? '';
-    final canCompose = session.user != null &&
-        session.user!.role != UserRole.user;
+    final canCompose =
+        session.user != null && session.user!.role != UserRole.user;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -44,14 +47,15 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
               tooltip: 'Publish Official Notice',
               backgroundColor: AppColors.primarySage,
               foregroundColor: Colors.white,
-              onPressed: () {
+              onPressed: () async {
                 final target = session.user?.role == UserRole.organizationAdmin
                     ? const OrganizationAdminDashboard()
                     : const MosqueAdminDashboard();
-                Navigator.push(
+                await Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => target),
                 );
+                if (mounted) setState(() => _reloadSeed++);
               },
               child: const Icon(Icons.edit_rounded),
             )
@@ -91,12 +95,13 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                           ],
                         ),
                       ),
-                      if (_tab == 'foundations' && session.user != null)
+                      if (session.user != null)
                         TextButton.icon(
                           onPressed: () => _showRegisterOrgDialog(context),
-                          icon: const Icon(Icons.add, color: Colors.white),
+                          icon: const Icon(Icons.add_business_outlined,
+                              color: Colors.white, size: 18),
                           label: const Text(
-                            'Register',
+                            'Add Org',
                             style: TextStyle(color: Colors.white),
                           ),
                         ),
@@ -107,7 +112,7 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                     controller: _searchCtrl,
                     onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
-                      hintText: 'Search in community...',
+                      hintText: 'Search posts, masjids or foundations...',
                       prefixIcon: Icon(Icons.search_rounded),
                       filled: true,
                       fillColor: Colors.white,
@@ -147,110 +152,215 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
           ),
           Expanded(
             child: _tab == 'foundations'
-                ? _FoundationsList(uid: uid)
-                : FutureBuilder<List<Announcement>>(
-                    future: repo.getAnnouncementsFeed(
-                      sourceType: _tab == 'masjids' ? 'masjid' : null,
-                    ),
-                    builder: (context, snap) {
-                      if (snap.connectionState == ConnectionState.waiting) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      final query = _searchCtrl.text.trim().toLowerCase();
-                      final rawPosts = snap.data ?? const [];
-                      final posts = query.isEmpty
-                          ? rawPosts
-                          : rawPosts
-                              .where((p) =>
-                                  p.title.toLowerCase().contains(query) ||
-                                  p.description.toLowerCase().contains(query) ||
-                                  p.sourceName.toLowerCase().contains(query))
-                              .toList();
-                      return ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                        children: [
-                          Text(
-                            'Latest Announcements',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 10),
-                          if (posts.isEmpty)
-                            const Card(
-                              child: Padding(
-                                padding: EdgeInsets.all(18),
-                                child: Text('No posts yet.'),
-                              ),
-                            )
-                          else
-                            for (final p in posts) ...[
-                              _AnnouncementCard(
-                                post: p,
-                                onReadMore: () => _showPostDetail(context, p),
-                                onReport: () async {
-                                  try {
-                                    await repo.submitReport(
-                                      targetType: 'announcement',
-                                      targetId: p.announcementId,
-                                      reason: 'Inappropriate content',
-                                      details: 'Reported from Community feed',
-                                    );
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Post reported for review.',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Sign in to report posts.',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  }
-                                },
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                        ],
-                      );
+                ? _FoundationsList(
+                    key: ValueKey('foundations_$_reloadSeed'),
+                    uid: uid,
+                    searchQuery: _searchCtrl.text.trim().toLowerCase(),
+                    onRegisterOrg: session.user != null
+                        ? () => _showRegisterOrgDialog(context)
+                        : null,
+                  )
+                : RefreshIndicator(
+                    onRefresh: () async {
+                      setState(() => _reloadSeed++);
                     },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
+                    child: FutureBuilder<(List<Announcement>, List<Organization>)>(
+                      key: ValueKey('feed_${_tab}_$_reloadSeed'),
+                      future: Future.wait([
+                        repo.getAnnouncementsFeed(
+                          sourceType: _tab == 'masjids' ? 'masjid' : null,
+                        ),
+                        repo.getOrganizations(),
+                      ]).then((res) => (
+                            res[0] as List<Announcement>,
+                            res[1] as List<Organization>,
+                          )),
+                      builder: (context, snap) {
+                        if (snap.connectionState == ConnectionState.waiting) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        final query = _searchCtrl.text.trim().toLowerCase();
+                        final rawPosts = snap.data?.$1 ?? const [];
+                        final orgs = snap.data?.$2 ?? const [];
+                        final followedMasjidIds = session.followedMasjids
+                            .map((m) => m.masjidId)
+                            .toSet();
 
-  void _showPostDetail(BuildContext context, Announcement post) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(post.title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            VerificationDotBadge(
-              isVerified: true,
-              customLabel: '${post.sourceName} • Verified Official',
-            ),
-            const SizedBox(height: 12),
-            Text(post.description),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
+                        final tabFiltered = _tab == 'masjids' &&
+                                followedMasjidIds.isNotEmpty
+                            ? rawPosts
+                                .where(
+                                  (p) => followedMasjidIds.contains(p.sourceId),
+                                )
+                                .toList()
+                            : rawPosts;
+
+                        final posts = query.isEmpty
+                            ? tabFiltered
+                            : tabFiltered
+                                .where(
+                                  (p) =>
+                                      p.title.toLowerCase().contains(query) ||
+                                      p.description
+                                          .toLowerCase()
+                                          .contains(query) ||
+                                      p.sourceName
+                                          .toLowerCase()
+                                          .contains(query),
+                                )
+                                .toList();
+
+                        return ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          children: [
+                            // Channel Strip: Masjids & Foundations with DPs (YouTube / Nusuk style)
+                            if (session.followedMasjids.isNotEmpty ||
+                                orgs.isNotEmpty) ...[
+                              Text(
+                                _tab == 'masjids'
+                                    ? 'Followed Masjid Groups'
+                                    : 'Verified Channels',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 88,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  children: [
+                                    for (final m in session.followedMasjids)
+                                      _ChannelAvatarItem(
+                                        name: m.name,
+                                        imageUrl: m.displayPhotoUrl,
+                                        isOrg: false,
+                                        onTap: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => MasjidDetailScreen(
+                                              masjidId: m.masjidId,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    if (_tab == 'all')
+                                      for (final o in orgs)
+                                        _ChannelAvatarItem(
+                                          name: o.name,
+                                          imageUrl: o.logoUrl,
+                                          isOrg: true,
+                                          onTap: () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  OrganizationDetailScreen(
+                                                organizationId:
+                                                    o.organizationId,
+                                                initialOrganization: o,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                            Text(
+                              'Latest Announcements',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 10),
+                            if (posts.isEmpty)
+                              Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Text(
+                                    _tab == 'masjids' &&
+                                            session.followedMasjids.isEmpty
+                                        ? 'Follow verified masjids to view their community updates here.'
+                                        : 'No announcements posted yet.',
+                                    style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              for (final p in posts) ...[
+                                RichAnnouncementCard(
+                                  post: p,
+                                  onOpenSource: () {
+                                    if (p.sourceType == 'organization') {
+                                      final matchOrg = orgs
+                                          .where(
+                                            (o) =>
+                                                o.organizationId == p.sourceId,
+                                          )
+                                          .firstOrNull;
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              OrganizationDetailScreen(
+                                            organizationId: p.sourceId,
+                                            initialOrganization: matchOrg,
+                                          ),
+                                        ),
+                                      );
+                                    } else {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => MasjidDetailScreen(
+                                            masjidId: p.sourceId,
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                  onReadMore: () =>
+                                      showAnnouncementDetailDialog(context, p),
+                                  onReport: () async {
+                                    try {
+                                      await repo.submitReport(
+                                        targetType: 'announcement',
+                                        targetId: p.announcementId,
+                                        reason: 'Inappropriate content',
+                                        details: 'Reported from Community feed',
+                                      );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Post reported for review.',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    } catch (_) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Sign in to report posts.',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                          ],
+                        );
+                      },
+                    ),
+                  ),
           ),
         ],
       ),
@@ -452,7 +562,7 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
-                          setState(() {});
+                          setState(() => _reloadSeed++);
                           ScaffoldMessenger.of(this.context).showSnackBar(
                             const SnackBar(
                               content: Text(
@@ -478,6 +588,78 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                       ),
                     )
                   : const Text('Submit'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChannelAvatarItem extends StatelessWidget {
+  final String name;
+  final String? imageUrl;
+  final bool isOrg;
+  final VoidCallback onTap;
+
+  const _ChannelAvatarItem({
+    required this.name,
+    required this.imageUrl,
+    required this.isOrg,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasImage = imageUrl != null && imageUrl!.trim().isNotEmpty;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 74,
+        margin: const EdgeInsets.only(right: 10),
+        child: Column(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.primarySage, width: 2),
+                color: AppColors.surface,
+              ),
+              child: ClipOval(
+                child: hasImage
+                    ? Image.network(
+                        imageUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Icon(
+                          isOrg
+                              ? Icons.account_balance_rounded
+                              : Icons.mosque_rounded,
+                          color: AppColors.primarySage,
+                          size: 26,
+                        ),
+                      )
+                    : Icon(
+                        isOrg
+                            ? Icons.account_balance_rounded
+                            : Icons.mosque_rounded,
+                        color: AppColors.primarySage,
+                        size: 26,
+                      ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
@@ -545,160 +727,17 @@ class _FilterPill extends StatelessWidget {
   }
 }
 
-class _AnnouncementCard extends StatelessWidget {
-  final Announcement post;
-  final VoidCallback onReadMore;
-  final VoidCallback onReport;
-
-  const _AnnouncementCard({
-    required this.post,
-    required this.onReadMore,
-    required this.onReport,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final dateText = DateFormat('d MMM yyyy').format(post.createdAt);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    post.sourceName,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primarySage,
-                      fontSize: 13,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const VerificationDotBadge(
-                  isVerified: true,
-                  customLabel: 'Verified Official',
-                ),
-                const Spacer(),
-                if (post.isImportantPush)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.softMintTint,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Text(
-                      'Pinned',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primarySage,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    color: AppColors.softContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(
-                    Icons.campaign_outlined,
-                    color: AppColors.primarySage,
-                    size: 28,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        post.title,
-                        style: const TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        post.description,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const Icon(
-                  Icons.calendar_today_outlined,
-                  size: 13,
-                  color: AppColors.textSecondary,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '$dateText • ${post.category.toUpperCase()}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Report',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.flag_outlined, size: 18),
-                  onPressed: onReport,
-                ),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    minimumSize: const Size(0, 32),
-                    backgroundColor: AppColors.softMintTint,
-                  ),
-                  onPressed: onReadMore,
-                  child: const Text(
-                    'Read More ->',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _FoundationsList extends ConsumerStatefulWidget {
   final String uid;
-  const _FoundationsList({required this.uid});
+  final String searchQuery;
+  final VoidCallback? onRegisterOrg;
+
+  const _FoundationsList({
+    super.key,
+    required this.uid,
+    this.searchQuery = '',
+    this.onRegisterOrg,
+  });
 
   @override
   ConsumerState<_FoundationsList> createState() => _FoundationsListState();
@@ -719,8 +758,55 @@ class _FoundationsListState extends ConsumerState<_FoundationsList> {
         if (snap.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
-        final orgs = snap.data?.$1 ?? const [];
+        final allOrgs = snap.data?.$1 ?? const [];
+        final orgs = widget.searchQuery.isEmpty
+            ? allOrgs
+            : allOrgs
+                .where(
+                  (o) =>
+                      o.name.toLowerCase().contains(widget.searchQuery) ||
+                      o.city.toLowerCase().contains(widget.searchQuery) ||
+                      o.description.toLowerCase().contains(widget.searchQuery),
+                )
+                .toList();
         final followedIds = snap.data?.$2 ?? const <String>{};
+
+        if (orgs.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.account_balance_outlined,
+                    size: 46,
+                    color: AppColors.primarySage,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'No verified foundations listed yet.',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Verified Islamic organizations & trusts appear here once approved by Super Admin.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                  if (widget.onRegisterOrg != null) ...[
+                    const SizedBox(height: 14),
+                    FilledButton.icon(
+                      onPressed: widget.onRegisterOrg,
+                      icon: const Icon(Icons.add_business_outlined),
+                      label: const Text('Register Organization'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }
 
         return ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -729,57 +815,160 @@ class _FoundationsListState extends ConsumerState<_FoundationsList> {
           itemBuilder: (context, i) {
             final o = orgs[i];
             final isFollowing = followedIds.contains(o.organizationId);
+            final hasLogo = o.logoUrl != null && o.logoUrl!.trim().isNotEmpty;
+
             return Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            o.name,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => OrganizationDetailScreen(
+                      organizationId: o.organizationId,
+                      initialOrganization: o,
+                    ),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 52,
+                            height: 52,
+                            decoration: BoxDecoration(
+                              color: AppColors.softContainer,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: AppColors.softBorder),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: hasLogo
+                                ? Image.network(
+                                    o.logoUrl!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.account_balance_rounded,
+                                      color: AppColors.primarySage,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.account_balance_rounded,
+                                    color: AppColors.primarySage,
+                                  ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        o.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    VerificationDotBadge(
+                                      isVerified: o.isVerified,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${o.city}, ${o.state} • ${o.followerCount} followers',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        VerificationDotBadge(isVerified: o.isVerified),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      o.description,
-                      style: const TextStyle(color: AppColors.textSecondary),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
+                        ],
+                      ),
+                      if (o.description.isNotEmpty) ...[
+                        const SizedBox(height: 8),
                         Text(
-                          '${o.city}, ${o.state}',
+                          o.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 12.5,
                             color: AppColors.textSecondary,
+                            fontSize: 13,
                           ),
                         ),
-                        const Spacer(),
-                        FilledButton.tonal(
-                          onPressed: widget.uid.isEmpty
-                              ? null
-                              : () async {
-                                  await repo.toggleFollowOrganization(
-                                    widget.uid,
-                                    o.organizationId,
-                                  );
-                                  if (mounted) setState(() {});
-                                },
-                          child: Text(isFollowing ? 'Following' : 'Follow'),
-                        ),
                       ],
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => OrganizationDetailScreen(
+                                  organizationId: o.organizationId,
+                                  initialOrganization: o,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.forum_outlined, size: 16),
+                            label: const Text('Messages'),
+                          ),
+                          const Spacer(),
+                          FilledButton.tonalIcon(
+                            onPressed: widget.uid.isEmpty
+                                ? () {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Sign in from Profile to follow organizations.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                : () async {
+                                    await repo.toggleFollowOrganization(
+                                      widget.uid,
+                                      o.organizationId,
+                                    );
+                                    if (mounted) {
+                                      setState(() {});
+                                    }
+                                    if (context.mounted && !isFollowing) {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              OrganizationDetailScreen(
+                                            organizationId: o.organizationId,
+                                            initialOrganization: o,
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                            icon: Icon(
+                              isFollowing
+                                  ? Icons.check_rounded
+                                  : Icons.add_rounded,
+                              size: 16,
+                            ),
+                            label: Text(isFollowing ? 'Following' : 'Follow'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );

@@ -10,6 +10,7 @@ import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
 import '../masjid/create_masjid_screen.dart';
 import '../masjid/mosque_admin_dashboard.dart';
+import '../onboarding/guide_video_screen.dart';
 import '../organizations/organization_admin_dashboard.dart';
 import '../super_admin/alert_assets_screen.dart';
 import '../super_admin/super_admin_dashboard.dart';
@@ -485,24 +486,50 @@ class ProfileScreen extends ConsumerWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
-                const Card(
-                  child: ListTile(
-                    leading: Icon(
-                      Icons.mosque_outlined,
-                      color: AppColors.primarySage,
-                    ),
-                    title: Text(
-                      'Smart Masjid Network',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text('Find • Follow • Stay Connected'),
-                    trailing: Text(
-                      'v1.0.0',
-                      style: TextStyle(
-                        color: AppColors.primarySage,
-                        fontWeight: FontWeight.w600,
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(
+                          Icons.ondemand_video_rounded,
+                          color: AppColors.primarySage,
+                        ),
+                        title: const Text(
+                          'Watch App Guide Video',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Learn how to use masjids, timings & prayer alerts',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const GuideVideoScreen(isReplay: true),
+                          ),
+                        ),
                       ),
-                    ),
+                      const Divider(height: 1),
+                      const ListTile(
+                        leading: Icon(
+                          Icons.mosque_outlined,
+                          color: AppColors.primarySage,
+                        ),
+                        title: Text(
+                          'Smart Masjid Network',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text('Find • Follow • Stay Connected'),
+                        trailing: Text(
+                          'v1.0.0',
+                          style: TextStyle(
+                            color: AppColors.primarySage,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (user != null) ...[
