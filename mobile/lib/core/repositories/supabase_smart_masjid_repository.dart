@@ -1176,6 +1176,16 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<void> deleteAnnouncement(String announcementId) async {
+    await _withTlsRetry(
+      () => _client
+          .from('announcements')
+          .delete()
+          .eq('announcement_id', announcementId),
+    );
+  }
+
+  @override
   Future<List<Organization>> getOrganizations() async {
     final rows = await _client
         .from('organizations')

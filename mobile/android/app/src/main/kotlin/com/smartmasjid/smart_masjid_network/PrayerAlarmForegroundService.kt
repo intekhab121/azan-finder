@@ -103,11 +103,6 @@ class PrayerAlarmForegroundService : Service() {
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                 interruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE)
 
-        if (isPhoneSilentOrDnd || currentSoundMode == "silent") {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
         // If device ringer is in Vibrate mode, suppress sound and allow vibrate only
         val effectiveSoundMode = if (ringerMode == AudioManager.RINGER_MODE_VIBRATE) {
             "vibrate"
@@ -184,14 +179,26 @@ class PrayerAlarmForegroundService : Service() {
             .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
             .addAction(Notification.Action.Builder(null, "Snooze 5m", snoozePi).build())
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                currentAlarmId,
-                builder.build(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(currentAlarmId, builder.build())
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    currentAlarmId,
+                    builder.build(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(currentAlarmId, builder.build())
+            }
+        } catch (_: Exception) {
+            try {
+                startForeground(currentAlarmId, builder.build())
+            } catch (_: Exception) {
+            }
+        }
+
+        if (isPhoneSilentOrDnd || currentSoundMode == "silent") {
+            stopSelfCleanly()
+            return START_NOT_STICKY
         }
 
         startPlayback(effectiveSoundMode, tonePath)

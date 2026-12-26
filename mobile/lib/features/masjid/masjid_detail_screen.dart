@@ -343,6 +343,21 @@ class _MasjidDetailScreenState extends ConsumerState<MasjidDetailScreen> {
                       for (final p in communityPosts) ...[
                         RichAnnouncementCard(
                           post: p,
+                          onDelete: (isAdmin ||
+                                  (session.user != null &&
+                                      p.authorUid == session.user!.uid))
+                              ? () async {
+                                  final deleted =
+                                      await confirmAndDeleteAnnouncement(
+                                    context: context,
+                                    ref: ref,
+                                    post: p,
+                                  );
+                                  if (deleted && mounted) {
+                                    setState(() => _reloadSeed++);
+                                  }
+                                }
+                              : null,
                           onReadMore: () =>
                               showAnnouncementDetailDialog(context, p),
                           onReport: () async {
@@ -374,16 +389,6 @@ class _MasjidDetailScreenState extends ConsumerState<MasjidDetailScreen> {
                         const SizedBox(height: 10),
                       ],
 
-                    const SizedBox(height: 20),
-                    Text(
-                      'About This Masjid',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'A peaceful verified mosque in ${masjid.city}, ${masjid.state} with regular Jamaat timings and community updates.',
-                      style: const TextStyle(color: AppColors.textSecondary),
-                    ),
                     if (masjid.galleryUrls.isNotEmpty) ...[
                       const SizedBox(height: 18),
                       Text(

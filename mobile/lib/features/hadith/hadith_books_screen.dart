@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
@@ -25,22 +30,95 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
   int _partition = 0; // 0 = Hadith Book, 1 = Book
   bool _loading = true;
   List<HadithBook> _books = const [];
+  Set<String> _offlineBookIds = const {};
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAll());
+    _loadCachedThenRefresh();
+  }
+
+  Future<void> _loadCachedThenRefresh() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedRaw = prefs.getString('cached_hadith_books_v1');
+      if (cachedRaw != null && cachedRaw.isNotEmpty) {
+        final decoded = jsonDecode(cachedRaw) as List;
+        final cached = decoded
+            .map((e) => HadithBook.fromMap(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        if (mounted && cached.isNotEmpty) {
+          setState(() {
+            _books = cached;
+            _loading = false;
+          });
+          unawaited(_refreshOfflineStatus(cached));
+        }
+      }
+    } catch (_) {}
+    await _loadAll();
+  }
+
+  Future<void> _refreshOfflineStatus(List<HadithBook> books) async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final booksDir = Directory('${dir.path}/hadith_books');
+      if (!await booksDir.exists()) return;
+      final cachedIds = <String>{};
+      for (final b in books) {
+        final f = File('${booksDir.path}/${b.bookId}.pdf');
+        if (await f.exists() && await f.length() > 1000) {
+          cachedIds.add(b.bookId);
+        }
+      }
+      if (mounted) setState(() => _offlineBookIds = cachedIds);
+    } catch (_) {}
+  }
+
+  Future<void> _precacheBookPdf(HadithBook book) async {
+    if (book.pdfUrl.isEmpty) return;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final booksDir = Directory('${dir.path}/hadith_books');
+      if (!await booksDir.exists()) await booksDir.create(recursive: true);
+      final file = File('${booksDir.path}/${book.bookId}.pdf');
+      if (await file.exists() && await file.length() > 1000) return;
+      final res = await http
+          .get(Uri.parse(book.pdfUrl))
+          .timeout(const Duration(seconds: 40));
+      if (res.statusCode == 200 && res.bodyBytes.length > 1000) {
+        await file.writeAsBytes(res.bodyBytes, flush: true);
+        if (mounted) {
+          setState(() => _offlineBookIds = {..._offlineBookIds, book.bookId});
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadAll() async {
-    setState(() => _loading = true);
+    if (_books.isEmpty && mounted) setState(() => _loading = true);
     try {
-      final books = await ref.read(repositoryProvider).getHadithBooks();
+      final books = await ref
+          .read(repositoryProvider)
+          .getHadithBooks()
+          .timeout(const Duration(seconds: 8));
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'cached_hadith_books_v1',
+          jsonEncode([for (final b in books) b.toMap()]),
+        );
+      } catch (_) {}
       if (mounted) {
         setState(() => _books = books);
+        unawaited(_refreshOfflineStatus(books));
+        // Background-cache the top uncached book silently so first open is instant
+        if (books.isNotEmpty) {
+          unawaited(_precacheBookPdf(books.first));
+        }
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && _books.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.unlistedRed,
@@ -374,10 +452,13 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => BookReaderScreen(book: b)),
-            ),
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => BookReaderScreen(book: b)),
+              );
+              unawaited(_refreshOfflineStatus(_books));
+            },
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(
@@ -443,8 +524,10 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                               ),
                               child: Text(
                                 b.totalPages > 0
-                                    ? '${b.totalPages} Pages • Swipe Reader'
-                                    : 'Swipe Reader',
+                                    ? '${b.totalPages} Pages${_offlineBookIds.contains(b.bookId) ? ' • Offline ✓' : ''}'
+                                    : (_offlineBookIds.contains(b.bookId)
+                                        ? 'Offline Ready ✓'
+                                        : 'Swipe Reader'),
                                 style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,

@@ -164,13 +164,32 @@ class MainActivity : FlutterActivity() {
                             putExtra("prayer_label", prayerLabel)
                             putExtra("jamaat_display", jamaatDisplay)
                             putExtra("sound_mode", soundMode)
+                            putExtra("is_test", true)
                         }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            startForegroundService(serviceIntent)
-                        } else {
-                            startService(serviceIntent)
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(serviceIntent)
+                            } else {
+                                startService(serviceIntent)
+                            }
+                            result.success(true)
+                        } catch (_: Exception) {
+                            // Fallback: open full-screen preview UI directly without crashing
+                            try {
+                                val fallback = Intent(this, PrayerAlarmActivity::class.java).apply {
+                                    putExtra("alarm_id", 9999)
+                                    putExtra("title", "$prayerLabel Jamaat Alert Preview")
+                                    putExtra("masjid_name", masjidName)
+                                    putExtra("prayer_label", prayerLabel)
+                                    putExtra("jamaat_display", jamaatDisplay)
+                                    putExtra("sound_mode", soundMode)
+                                }
+                                startActivity(fallback)
+                                result.success(true)
+                            } catch (_: Exception) {
+                                result.success(false)
+                            }
                         }
-                        result.success(true)
                     }
 
                     "checkAlarmReadiness" -> {

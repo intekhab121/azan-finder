@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,12 +21,53 @@ class QuranHubScreen extends ConsumerStatefulWidget {
 class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
   int _lastPage = QuranIndexData.firstReadingPage;
   int _visitedCount = 0;
+  int _offlinePagesCount = 0;
+  bool _downloadingOffline = false;
+  bool _cancelOffline = false;
   List<QuranBookmark> _bookmarks = const [];
 
   @override
   void initState() {
     super.initState();
     _loadState();
+    _refreshOfflineCount();
+  }
+
+  @override
+  void dispose() {
+    _cancelOffline = true;
+    super.dispose();
+  }
+
+  Future<void> _refreshOfflineCount() async {
+    final count = await QuranCacheHelper.countCachedPages();
+    if (mounted) setState(() => _offlinePagesCount = count);
+  }
+
+  Future<void> _startOfflineDownload() async {
+    if (_downloadingOffline) {
+      setState(() => _cancelOffline = true);
+      return;
+    }
+    setState(() {
+      _downloadingOffline = true;
+      _cancelOffline = false;
+    });
+    const batchSize = 8;
+    for (var start = 1;
+        start <= QuranIndexData.totalMushafPages && !_cancelOffline;
+        start += batchSize) {
+      final end = (start + batchSize - 1).clamp(1, QuranIndexData.totalMushafPages);
+      await Future.wait([
+        for (var p = start; p <= end; p++) QuranCacheHelper.ensureCached(p),
+      ]);
+      final count = await QuranCacheHelper.countCachedPages();
+      if (!mounted) return;
+      setState(() => _offlinePagesCount = count);
+    }
+    if (mounted) {
+      setState(() => _downloadingOffline = false);
+    }
   }
 
   Future<void> _loadState() async {
@@ -42,24 +84,31 @@ class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
             .map((e) => QuranBookmark.fromMap(Map<String, dynamic>.from(e as Map)))
             .toList();
       }
-      final uid = ref.read(appSessionProvider).user?.uid;
-      if (uid != null && uid.isNotEmpty) {
-        try {
-          final remote =
-              await ref.read(repositoryProvider).getQuranBookmarks(uid);
-          final merged = <int, QuranBookmark>{
-            for (final b in localBm) b.mushafPage: b,
-            for (final b in remote) b.mushafPage: b,
-          };
-          localBm = merged.values.toList();
-        } catch (_) {}
-      }
       if (!mounted) return;
+      // Paint instant local progress & bookmarks without waiting for network
       setState(() {
         _lastPage = lastPage;
         _visitedCount = visited.length;
         _bookmarks = localBm;
       });
+      final uid = ref.read(appSessionProvider).user?.uid;
+      if (uid != null && uid.isNotEmpty) {
+        unawaited(() async {
+          try {
+            final remote = await ref
+                .read(repositoryProvider)
+                .getQuranBookmarks(uid)
+                .timeout(const Duration(seconds: 5));
+            final merged = <int, QuranBookmark>{
+              for (final b in localBm) b.mushafPage: b,
+              for (final b in remote) b.mushafPage: b,
+            };
+            if (mounted) {
+              setState(() => _bookmarks = merged.values.toList());
+            }
+          } catch (_) {}
+        }());
+      }
     } catch (_) {}
   }
 
@@ -273,6 +322,78 @@ class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 12),
+                // Offline Quran Pack Card
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.softMintTint,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.softBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _offlinePagesCount >= QuranIndexData.totalMushafPages
+                                ? Icons.offline_pin_rounded
+                                : Icons.cloud_download_outlined,
+                            color: AppColors.primarySage,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _offlinePagesCount >=
+                                          QuranIndexData.totalMushafPages
+                                      ? 'Quran Saved Offline'
+                                      : 'Save Full Quran Offline',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                Text(
+                                  '$_offlinePagesCount / ${QuranIndexData.totalMushafPages} pages cached locally',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_offlinePagesCount <
+                              QuranIndexData.totalMushafPages)
+                            FilledButton.tonal(
+                              onPressed: _startOfflineDownload,
+                              child: Text(
+                                _downloadingOffline ? 'Pause' : 'Download',
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (_downloadingOffline || _offlinePagesCount > 0) ...[
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: (_offlinePagesCount /
+                                    QuranIndexData.totalMushafPages)
+                                .clamp(0.0, 1.0),
+                            minHeight: 6,
+                            backgroundColor: Colors.white,
+                            color: AppColors.primarySage,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
                 if (_bookmarks.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   const Text(
@@ -318,36 +439,39 @@ class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
                   ],
                 ),
                 for (final s in popular)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    decoration: BoxDecoration(
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
                       color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.softBorder),
-                    ),
-                    child: ListTile(
-                      onTap: () => _openReader(s.startPage),
-                      leading: CircleAvatar(
-                        backgroundColor: AppColors.primarySage,
-                        child: Text(
-                          '${s.number}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: AppColors.softBorder),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        onTap: () => _openReader(s.startPage),
+                        leading: CircleAvatar(
+                          backgroundColor: AppColors.primarySage,
+                          child: Text(
+                            '${s.number}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                      ),
-                      title: Text(
-                        '${s.englishName}  •  ${s.arabicName}',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        '${s.verses} Verses • Para ${s.paraNumber} • Page ${s.startPage}',
-                      ),
-                      trailing: const Icon(
-                        Icons.play_circle_fill_rounded,
-                        color: AppColors.primarySage,
-                        size: 30,
+                        title: Text(
+                          '${s.englishName}  •  ${s.arabicName}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          '${s.verses} Verses • Para ${s.paraNumber} • Page ${s.startPage}',
+                        ),
+                        trailing: const Icon(
+                          Icons.play_circle_fill_rounded,
+                          color: AppColors.primarySage,
+                          size: 30,
+                        ),
                       ),
                     ),
                   ),

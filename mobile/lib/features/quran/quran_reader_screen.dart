@@ -170,11 +170,12 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
   }
 
   Future<void> _prefetchNeighbors(int page) async {
-    for (final next in [page + 1, page + 2]) {
-      if (next >= 1 && next <= QuranIndexData.totalMushafPages) {
-        _MushafPageImage.ensureCached(next);
-      }
-    }
+    final targets = [page + 1, page + 2, page + 3, page - 1]
+        .where((n) => n >= 1 && n <= QuranIndexData.totalMushafPages)
+        .toList();
+    await Future.wait([
+      for (final n in targets) _MushafPageImage.ensureCached(n),
+    ]);
   }
 
   void _jumpToPage(int mushafPage) {
@@ -433,20 +434,43 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
   }
 }
 
-class _MushafPageImage extends StatefulWidget {
-  final int mushafPage;
+class QuranCacheHelper {
+  QuranCacheHelper._();
 
-  const _MushafPageImage({required this.mushafPage});
+  static final Map<int, File> _memoryCache = {};
+  static Directory? _cacheDir;
+
+  static Future<Directory> cacheDirectory() async {
+    if (_cacheDir != null) return _cacheDir!;
+    final dir = await getApplicationDocumentsDirectory();
+    final cacheDir = Directory('${dir.path}/quran_pages');
+    if (!await cacheDir.exists()) {
+      await cacheDir.create(recursive: true);
+    }
+    _cacheDir = cacheDir;
+    return cacheDir;
+  }
+
+  static Future<int> countCachedPages() async {
+    try {
+      final dir = await cacheDirectory();
+      return await dir
+          .list()
+          .where((e) => e is File && e.path.endsWith('.jpg'))
+          .length;
+    } catch (_) {
+      return 0;
+    }
+  }
 
   static Future<File?> ensureCached(int page) async {
+    final inMem = _memoryCache[page];
+    if (inMem != null) return inMem;
     try {
-      final dir = await getApplicationDocumentsDirectory();
-      final cacheDir = Directory('${dir.path}/quran_pages');
-      if (!await cacheDir.exists()) {
-        await cacheDir.create(recursive: true);
-      }
+      final cacheDir = await cacheDirectory();
       final file = File('${cacheDir.path}/${QuranIndexData.pageFileName(page)}');
       if (await file.exists() && await file.length() > 1000) {
+        _memoryCache[page] = file;
         return file;
       }
       final res = await http
@@ -454,11 +478,21 @@ class _MushafPageImage extends StatefulWidget {
           .timeout(const Duration(seconds: 12));
       if (res.statusCode == 200 && res.bodyBytes.length > 1000) {
         await file.writeAsBytes(res.bodyBytes, flush: true);
+        _memoryCache[page] = file;
         return file;
       }
     } catch (_) {}
     return null;
   }
+}
+
+class _MushafPageImage extends StatefulWidget {
+  final int mushafPage;
+
+  const _MushafPageImage({required this.mushafPage});
+
+  static Future<File?> ensureCached(int page) =>
+      QuranCacheHelper.ensureCached(page);
 
   @override
   State<_MushafPageImage> createState() => _MushafPageImageState();

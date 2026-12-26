@@ -1,5 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
@@ -27,11 +30,61 @@ class _GuideVideoScreenState extends ConsumerState<GuideVideoScreen> {
   }
 
   Future<void> _initVideo() async {
+    if (mounted) {
+      setState(() {
+        _failed = false;
+        _initialized = false;
+      });
+    }
     try {
-      final ctrl = VideoPlayerController.asset(
-        'assets/videos/azan_finder_guide.mp4',
-      );
-      await ctrl.initialize();
+      await _controller?.dispose();
+      _controller = null;
+    } catch (_) {}
+
+    VideoPlayerController? ctrl;
+    // Try direct uncompressed APK asset playback first (streams directly with 0 RAM spike
+    // now that build.gradle noCompress + proguard media3 keep rules are configured).
+    try {
+      ctrl = VideoPlayerController.asset('assets/videos/azan_finder_guide.mp4');
+      await ctrl.initialize().timeout(const Duration(seconds: 6));
+    } catch (_) {
+      try {
+        await ctrl?.dispose();
+      } catch (_) {}
+      ctrl = null;
+    }
+
+    // Fallback to temp-file FileDataSource if direct AssetDataSource is blocked by OEM ROM
+    if (ctrl == null) {
+      try {
+        final data = await rootBundle
+            .load('assets/videos/azan_finder_guide.mp4')
+            .timeout(const Duration(seconds: 8));
+        final tmpDir = await getTemporaryDirectory();
+        final outFile = File('${tmpDir.path}/azan_finder_guide_v3.mp4');
+        if (!await outFile.exists() ||
+            await outFile.length() != data.lengthInBytes) {
+          await outFile.writeAsBytes(
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+            flush: true,
+          );
+        }
+        ctrl = VideoPlayerController.file(outFile);
+        await ctrl.initialize().timeout(const Duration(seconds: 6));
+      } catch (_) {
+        try {
+          await ctrl?.dispose();
+        } catch (_) {}
+        ctrl = null;
+      }
+    }
+
+    if (ctrl == null) {
+      if (mounted) setState(() => _failed = true);
+      return;
+    }
+
+    try {
       await ctrl.setLooping(false);
       await ctrl.play();
       ctrl.addListener(() {
@@ -41,11 +94,13 @@ class _GuideVideoScreenState extends ConsumerState<GuideVideoScreen> {
         setState(() {
           _controller = ctrl;
           _initialized = true;
+          _failed = false;
         });
       } else {
         await ctrl.dispose();
       }
     } catch (_) {
+      await ctrl.dispose();
       if (mounted) setState(() => _failed = true);
     }
   }
@@ -144,19 +199,19 @@ class _GuideVideoScreenState extends ConsumerState<GuideVideoScreen> {
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: _failed
-                          ? const Center(
+                          ? Center(
                               child: Padding(
-                                padding: EdgeInsets.all(24),
+                                padding: const EdgeInsets.all(24),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
+                                    const Icon(
                                       Icons.mosque_rounded,
                                       size: 54,
                                       color: Colors.white70,
                                     ),
-                                    SizedBox(height: 12),
-                                    Text(
+                                    const SizedBox(height: 12),
+                                    const Text(
                                       'Find nearby verified masjids, follow your local mosques, and receive timely Jamaat reminders.',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
@@ -164,6 +219,18 @@ class _GuideVideoScreenState extends ConsumerState<GuideVideoScreen> {
                                         fontSize: 15,
                                         height: 1.4,
                                       ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        side: const BorderSide(
+                                          color: Colors.white54,
+                                        ),
+                                      ),
+                                      onPressed: _initVideo,
+                                      icon: const Icon(Icons.refresh_rounded),
+                                      label: const Text('Retry Video'),
                                     ),
                                   ],
                                 ),

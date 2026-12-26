@@ -19,6 +19,18 @@ bool isVideoMediaUrl(String url) {
       clean.endsWith('.mkv');
 }
 
+String _noticeDisplayText(Announcement post) {
+  final desc = post.description.trim();
+  final title = post.title.trim();
+  if (desc.isNotEmpty) {
+    if (title.isEmpty || title == desc || desc.startsWith(title)) {
+      return desc;
+    }
+    return '$title\n$desc';
+  }
+  return title;
+}
+
 /// Reusable YouTube / WeMuslim / Nusuk inspired announcement card keeping the
 /// soft emerald & white Smart Masjid Network palette.
 class RichAnnouncementCard extends StatelessWidget {
@@ -26,6 +38,7 @@ class RichAnnouncementCard extends StatelessWidget {
   final VoidCallback? onOpenSource;
   final VoidCallback onReadMore;
   final VoidCallback onReport;
+  final VoidCallback? onDelete;
 
   const RichAnnouncementCard({
     super.key,
@@ -33,6 +46,7 @@ class RichAnnouncementCard extends StatelessWidget {
     this.onOpenSource,
     required this.onReadMore,
     required this.onReport,
+    this.onDelete,
   });
 
   @override
@@ -41,6 +55,7 @@ class RichAnnouncementCard extends StatelessWidget {
     final hasAvatar =
         post.sourceAvatarUrl != null && post.sourceAvatarUrl!.trim().isNotEmpty;
     final isOrg = post.sourceType == 'organization';
+    final displayText = _noticeDisplayText(post);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -49,7 +64,7 @@ class RichAnnouncementCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 10, 10),
+            padding: const EdgeInsets.fromLTRB(14, 14, 6, 10),
             child: Row(
               children: [
                 GestureDetector(
@@ -149,6 +164,17 @@ class RichAnnouncementCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (onDelete != null)
+                  IconButton(
+                    tooltip: 'Delete notice',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      size: 19,
+                      color: AppColors.unlistedRed,
+                    ),
+                    onPressed: onDelete,
+                  ),
                 IconButton(
                   tooltip: 'Report post',
                   visualDensity: VisualDensity.compact,
@@ -165,27 +191,18 @@ class RichAnnouncementCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  post.title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                if (post.description.isNotEmpty) ...[
-                  const SizedBox(height: 6),
+                if (displayText.isNotEmpty)
                   Text(
-                    post.description,
-                    maxLines: 4,
+                    displayText,
+                    maxLines: 6,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 13.5,
-                      height: 1.4,
-                      color: AppColors.textSecondary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.42,
+                      color: AppColors.textPrimary,
                     ),
                   ),
-                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -215,8 +232,7 @@ class RichAnnouncementCard extends StatelessWidget {
                       onPressed: () async {
                         await Clipboard.setData(
                           ClipboardData(
-                            text:
-                                '${post.sourceName} — ${post.title}\n${post.description}',
+                            text: '${post.sourceName}\n$displayText',
                           ),
                         );
                         if (context.mounted) {
@@ -488,18 +504,19 @@ class _InlineNetworkVideoPlayerState extends State<InlineNetworkVideoPlayer> {
 }
 
 void showAnnouncementDetailDialog(BuildContext context, Announcement post) {
+  final displayText = _noticeDisplayText(post);
   showDialog(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(post.title),
+      title: Text(post.sourceName),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            VerificationDotBadge(
+            const VerificationDotBadge(
               isVerified: true,
-              customLabel: '${post.sourceName} • Verified Official',
+              customLabel: 'Verified Official',
             ),
             if (post.mediaUrls.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -510,8 +527,13 @@ void showAnnouncementDetailDialog(BuildContext context, Announcement post) {
             ],
             const SizedBox(height: 12),
             Text(
-              post.description,
-              style: const TextStyle(height: 1.45),
+              displayText,
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                height: 1.45,
+                color: AppColors.textPrimary,
+              ),
             ),
           ],
         ),
@@ -526,7 +548,55 @@ void showAnnouncementDetailDialog(BuildContext context, Announcement post) {
   );
 }
 
+Future<bool> confirmAndDeleteAnnouncement({
+  required BuildContext context,
+  required WidgetRef ref,
+  required Announcement post,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Delete Notice?'),
+      content: const Text(
+        'This announcement will be permanently removed for all followers.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.unlistedRed),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return false;
+  try {
+    await ref.read(repositoryProvider).deleteAnnouncement(post.announcementId);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Notice deleted.')),
+      );
+    }
+    return true;
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.unlistedRed,
+          content: Text(ErrorFormatter.friendly(e)),
+        ),
+      );
+    }
+    return false;
+  }
+}
+
 /// Shared Photo + Video + Notice composer for Masjid Admins and Organization Admins.
+/// Uses a single prominent Notice field (removed separate small Title/Details split).
 Future<bool> showPublishNoticeSheet({
   required BuildContext context,
   required WidgetRef ref,
@@ -534,11 +604,11 @@ Future<bool> showPublishNoticeSheet({
   required String sourceId,
   required String sourceName,
 }) async {
-  final titleCtrl = TextEditingController();
-  final descCtrl = TextEditingController();
+  final noticeCtrl = TextEditingController();
   var category = sourceType == 'masjid' ? 'community' : 'educational';
   var important = sourceType == 'organization';
   var publishing = false;
+  String? progressText;
   String? errorMsg;
   final attachedPhotos = <XFile>[];
   XFile? attachedVideo;
@@ -571,11 +641,6 @@ Future<bool> showPublishNoticeSheet({
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Notice Title *'),
-              ),
-              const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: category,
                 decoration: const InputDecoration(labelText: 'Category'),
@@ -593,13 +658,22 @@ Future<bool> showPublishNoticeSheet({
                     child: Text('Important Notice'),
                   ),
                 ],
-                onChanged: (v) => setLocal(() => category = v ?? category),
+                onChanged:
+                    publishing ? null : (v) => setLocal(() => category = v ?? category),
               ),
               const SizedBox(height: 10),
               TextField(
-                controller: descCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Details *'),
+                controller: noticeCtrl,
+                maxLines: 5,
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Notice Details *',
+                  hintText: 'Write your announcement message here...',
+                  alignLabelWithHint: true,
+                ),
               ),
               const SizedBox(height: 12),
               Row(
@@ -610,8 +684,8 @@ Future<bool> showPublishNoticeSheet({
                           ? null
                           : () async {
                               final picks = await ImagePicker().pickMultiImage(
-                                maxWidth: 1280,
-                                imageQuality: 84,
+                                maxWidth: 1080,
+                                imageQuality: 78,
                               );
                               if (picks.isNotEmpty) {
                                 setLocal(() => attachedPhotos.addAll(picks));
@@ -633,10 +707,21 @@ Future<bool> showPublishNoticeSheet({
                           : () async {
                               final vid = await ImagePicker().pickVideo(
                                 source: ImageSource.gallery,
-                                maxDuration: const Duration(minutes: 3),
+                                maxDuration: const Duration(minutes: 2),
                               );
                               if (vid != null) {
-                                setLocal(() => attachedVideo = vid);
+                                final len = await vid.length();
+                                if (len > 45 * 1024 * 1024) {
+                                  setLocal(
+                                    () => errorMsg =
+                                        'Video is larger than 45 MB. Please select a shorter clip for faster upload.',
+                                  );
+                                  return;
+                                }
+                                setLocal(() {
+                                  attachedVideo = vid;
+                                  errorMsg = null;
+                                });
                               }
                             },
                       icon: const Icon(Icons.videocam_outlined, size: 18),
@@ -657,15 +742,17 @@ Future<bool> showPublishNoticeSheet({
                       for (var i = 0; i < attachedPhotos.length; i++)
                         InputChip(
                           label: Text('Photo ${i + 1}'),
-                          onDeleted: () =>
-                              setLocal(() => attachedPhotos.removeAt(i)),
+                          onDeleted: publishing
+                              ? null
+                              : () => setLocal(() => attachedPhotos.removeAt(i)),
                         ),
                       if (attachedVideo != null)
                         InputChip(
                           avatar: const Icon(Icons.videocam_rounded, size: 16),
                           label: Text(attachedVideo!.name),
-                          onDeleted: () =>
-                              setLocal(() => attachedVideo = null),
+                          onDeleted: publishing
+                              ? null
+                              : () => setLocal(() => attachedVideo = null),
                         ),
                     ],
                   ),
@@ -674,8 +761,28 @@ Future<bool> showPublishNoticeSheet({
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Send Important Push Notification'),
                 value: important,
-                onChanged: (v) => setLocal(() => important = v ?? false),
+                onChanged: publishing
+                    ? null
+                    : (v) => setLocal(() => important = v ?? false),
               ),
+              if (publishing && progressText != null) ...[
+                const SizedBox(height: 6),
+                LinearProgressIndicator(
+                  color: AppColors.primarySage,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  progressText!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.primaryDeep,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               if (errorMsg != null) ...[
                 Text(
                   errorMsg!,
@@ -690,33 +797,50 @@ Future<bool> showPublishNoticeSheet({
                 onPressed: publishing
                     ? null
                     : () async {
-                        if (titleCtrl.text.trim().isEmpty ||
-                            descCtrl.text.trim().isEmpty) {
+                        final msg = noticeCtrl.text.trim();
+                        if (msg.isEmpty) {
                           setLocal(
-                            () => errorMsg = 'Enter title and details.',
+                            () => errorMsg = 'Please enter notice details.',
                           );
                           return;
                         }
                         setLocal(() {
                           publishing = true;
                           errorMsg = null;
+                          progressText = 'Preparing notice...';
                         });
                         try {
                           final repo = ref.read(repositoryProvider);
                           final mediaUrls = <String>[];
                           final ts = DateTime.now().millisecondsSinceEpoch;
-                          for (var i = 0; i < attachedPhotos.length; i++) {
-                            final bytes = await attachedPhotos[i].readAsBytes();
-                            final url = await repo.uploadMediaBytes(
-                              bucket: 'masjid-media',
-                              path: 'notices/${sourceId}_${ts}_$i.jpg',
-                              bytes: bytes,
-                              contentType: 'image/jpeg',
-                            );
-                            mediaUrls.add(url);
+                          if (attachedPhotos.isNotEmpty) {
+                            final photoUrls = await Future.wait([
+                              for (var i = 0; i < attachedPhotos.length; i++)
+                                () async {
+                                  setLocal(
+                                    () => progressText =
+                                        'Uploading ${attachedPhotos.length} photo(s)...',
+                                  );
+                                  final bytes =
+                                      await attachedPhotos[i].readAsBytes();
+                                  return repo.uploadMediaBytes(
+                                    bucket: 'masjid-media',
+                                    path: 'notices/${sourceId}_${ts}_$i.jpg',
+                                    bytes: bytes,
+                                    contentType: 'image/jpeg',
+                                  );
+                                }(),
+                            ]);
+                            mediaUrls.addAll(photoUrls);
                           }
                           if (attachedVideo != null) {
                             final bytes = await attachedVideo!.readAsBytes();
+                            final mb =
+                                (bytes.length / 1048576).toStringAsFixed(1);
+                            setLocal(
+                              () => progressText =
+                                  'Uploading video ($mb MB)... please wait',
+                            );
                             final url = await repo.uploadMediaBytes(
                               bucket: 'masjid-media',
                               path: 'notices/${sourceId}_${ts}_video.mp4',
@@ -726,12 +850,15 @@ Future<bool> showPublishNoticeSheet({
                             mediaUrls.add(url);
                           }
 
+                          setLocal(
+                            () => progressText = 'Publishing announcement...',
+                          );
                           await repo.publishAnnouncement(
                             sourceType: sourceType,
                             sourceId: sourceId,
                             category: category,
-                            title: titleCtrl.text.trim(),
-                            description: descCtrl.text.trim(),
+                            title: '',
+                            description: msg,
                             mediaUrls: mediaUrls,
                             isImportantPush: important,
                           );
@@ -739,6 +866,7 @@ Future<bool> showPublishNoticeSheet({
                         } catch (e) {
                           setLocal(() {
                             publishing = false;
+                            progressText = null;
                             errorMsg = ErrorFormatter.friendly(e);
                           });
                         }

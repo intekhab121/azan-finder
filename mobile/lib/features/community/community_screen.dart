@@ -10,8 +10,6 @@ import '../../core/widgets/announcement_feed_widgets.dart';
 import '../../core/widgets/mosque_artwork.dart';
 import '../../core/widgets/status_badges.dart';
 import '../masjid/masjid_detail_screen.dart';
-import '../masjid/mosque_admin_dashboard.dart';
-import '../organizations/organization_admin_dashboard.dart';
 import '../organizations/organization_detail_screen.dart';
 
 class CommunityScreen extends ConsumerStatefulWidget {
@@ -32,6 +30,93 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
     super.dispose();
   }
 
+  Future<void> _openDirectPublishComposer() async {
+    final session = ref.read(appSessionProvider);
+    final user = session.user;
+    if (user == null) return;
+    final repo = ref.read(repositoryProvider);
+
+    final results = await Future.wait([
+      repo.getManagedMasjids(user.uid),
+      repo.getManagedOrganizations(user.uid),
+    ]);
+    final masjids = (results[0] as List<Masjid>)
+        .where((m) => m.isVerified)
+        .toList();
+    final orgs = (results[1] as List<Organization>)
+        .where((o) => o.isVerified)
+        .toList();
+
+    final sources = <({String type, String id, String name})>[
+      for (final m in masjids)
+        (type: 'masjid', id: m.masjidId, name: m.name),
+      for (final o in orgs)
+        (type: 'organization', id: o.organizationId, name: o.name),
+    ];
+
+    if (!mounted) return;
+    if (sources.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'You do not have a verified Masjid or Organization yet.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    ({String type, String id, String name}) chosen = sources.first;
+    if (sources.length > 1) {
+      final picked = await showModalBottomSheet<({String type, String id, String name})>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Publish Notice As',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 10),
+                for (final s in sources)
+                  ListTile(
+                    leading: Icon(
+                      s.type == 'organization'
+                          ? Icons.account_balance_rounded
+                          : Icons.mosque_rounded,
+                      color: AppColors.primarySage,
+                    ),
+                    title: Text(s.name),
+                    subtitle: Text(
+                      s.type == 'organization' ? 'Foundation' : 'Masjid',
+                    ),
+                    onTap: () => Navigator.pop(ctx, s),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (picked == null || !mounted) return;
+      chosen = picked;
+    }
+
+    final ok = await showPublishNoticeSheet(
+      context: context,
+      ref: ref,
+      sourceType: chosen.type,
+      sourceId: chosen.id,
+      sourceName: chosen.name,
+    );
+    if (ok && mounted) {
+      setState(() => _reloadSeed++);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(repositoryProvider);
@@ -44,19 +129,10 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
       backgroundColor: AppColors.canvas,
       floatingActionButton: canCompose
           ? FloatingActionButton(
-              tooltip: 'Publish Official Notice',
+              tooltip: 'Publish Notice',
               backgroundColor: AppColors.primarySage,
               foregroundColor: Colors.white,
-              onPressed: () async {
-                final target = session.user?.role == UserRole.organizationAdmin
-                    ? const OrganizationAdminDashboard()
-                    : const MosqueAdminDashboard();
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => target),
-                );
-                if (mounted) setState(() => _reloadSeed++);
-              },
+              onPressed: _openDirectPublishComposer,
               child: const Icon(Icons.edit_rounded),
             )
           : null,
@@ -164,17 +240,34 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                     onRefresh: () async {
                       setState(() => _reloadSeed++);
                     },
-                    child: FutureBuilder<(List<Announcement>, List<Organization>)>(
+                    child: FutureBuilder<(
+                      List<Announcement>,
+                      List<Organization>,
+                      Set<String>,
+                    )>(
                       key: ValueKey('feed_${_tab}_$_reloadSeed'),
                       future: Future.wait([
                         repo.getAnnouncementsFeed(
                           sourceType: _tab == 'masjids' ? 'masjid' : null,
                         ),
                         repo.getOrganizations(),
-                      ]).then((res) => (
-                            res[0] as List<Announcement>,
-                            res[1] as List<Organization>,
-                          )),
+                        uid.isEmpty
+                            ? Future.value(<Masjid>[])
+                            : repo.getManagedMasjids(uid),
+                        uid.isEmpty
+                            ? Future.value(<Organization>[])
+                            : repo.getManagedOrganizations(uid),
+                      ]).then((res) {
+                        final managedMasjidIds =
+                            (res[2] as List<Masjid>).map((m) => m.masjidId);
+                        final managedOrgIds = (res[3] as List<Organization>)
+                            .map((o) => o.organizationId);
+                        return (
+                          res[0] as List<Announcement>,
+                          res[1] as List<Organization>,
+                          {...managedMasjidIds, ...managedOrgIds},
+                        );
+                      }),
                       builder: (context, snap) {
                         if (snap.connectionState == ConnectionState.waiting) {
                           return const Center(
@@ -184,6 +277,8 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                         final query = _searchCtrl.text.trim().toLowerCase();
                         final rawPosts = snap.data?.$1 ?? const [];
                         final orgs = snap.data?.$2 ?? const [];
+                        final managedSourceIds =
+                            snap.data?.$3 ?? const <String>{};
                         final followedMasjidIds = session.followedMasjids
                             .map((m) => m.masjidId)
                             .toSet();
@@ -291,6 +386,24 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                               for (final p in posts) ...[
                                 RichAnnouncementCard(
                                   post: p,
+                                  onDelete: (session.user != null &&
+                                          (session.user!.role ==
+                                                  UserRole.superAdmin ||
+                                              p.authorUid == uid ||
+                                              managedSourceIds
+                                                  .contains(p.sourceId)))
+                                      ? () async {
+                                          final deleted =
+                                              await confirmAndDeleteAnnouncement(
+                                            context: context,
+                                            ref: ref,
+                                            post: p,
+                                          );
+                                          if (deleted && mounted) {
+                                            setState(() => _reloadSeed++);
+                                          }
+                                        }
+                                      : null,
                                   onOpenSource: () {
                                     if (p.sourceType == 'organization') {
                                       final matchOrg = orgs

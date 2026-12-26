@@ -124,6 +124,7 @@ abstract class SmartMasjidRepository {
     List<String> mediaUrls = const [],
     bool isImportantPush = false,
   });
+  Future<void> deleteAnnouncement(String announcementId);
 
   // Organizations & Foundations
   Future<List<Organization>> getOrganizations();

@@ -834,6 +834,24 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<void> deleteAnnouncement(String announcementId) async {
+    final user = _currentUser;
+    if (user == null) throw StateError('Authentication required.');
+    final idx =
+        _announcements.indexWhere((a) => a.announcementId == announcementId);
+    if (idx < 0) return;
+    final post = _announcements[idx];
+    final canDelete = user.role == UserRole.superAdmin ||
+        post.authorUid == user.uid ||
+        (_masjidAdmins[post.sourceId]?.contains(user.uid) ?? false) ||
+        (_orgAdmins[post.sourceId]?.contains(user.uid) ?? false);
+    if (!canDelete) {
+      throw StateError('Permission denied.');
+    }
+    _announcements.removeAt(idx);
+  }
+
+  @override
   Future<List<Organization>> getOrganizations() async =>
       _orgs.values.where((o) => o.isVerified).toList();
 

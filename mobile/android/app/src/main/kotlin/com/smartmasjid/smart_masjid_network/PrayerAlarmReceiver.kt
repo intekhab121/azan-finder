@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -24,6 +25,16 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     this.action = PrayerAlarmForegroundService.ACTION_STOP
                 }
             )
+            return
+        }
+
+        val soundMode = intent.getStringExtra("sound_mode") ?: "sound"
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        val dndNone = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            nm?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
+        if (soundMode == "silent" || ringerMode == AudioManager.RINGER_MODE_SILENT || dndNone) {
             return
         }
 

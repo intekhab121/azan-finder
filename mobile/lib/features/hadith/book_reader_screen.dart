@@ -27,6 +27,8 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
   int _totalPages = 0;
   int _currentPage = 1;
   bool _loadingPdf = true;
+  double? _downloadProgress;
+  String _downloadStatus = 'Preparing book...';
   bool _showOverlay = true;
   double _zoomScale = 1.0;
   String? _error;
@@ -58,13 +60,41 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
       final file = File('${booksDir.path}/${widget.book.bookId}.pdf');
 
       if (!await file.exists() || await file.length() < 1000) {
-        final res = await http
-            .get(Uri.parse(widget.book.pdfUrl))
-            .timeout(const Duration(seconds: 45));
-        if (res.statusCode != 200 || res.bodyBytes.length < 1000) {
-          throw StateError('Unable to download book PDF (${res.statusCode}).');
+        final partFile = File('${file.path}.part');
+        final client = http.Client();
+        try {
+          final request = http.Request('GET', Uri.parse(widget.book.pdfUrl));
+          final response =
+              await client.send(request).timeout(const Duration(seconds: 45));
+          if (response.statusCode != 200) {
+            throw StateError(
+              'Unable to download book PDF (${response.statusCode}).',
+            );
+          }
+          final contentLength = response.contentLength ?? 0;
+          var received = 0;
+          final sink = partFile.openWrite();
+          await for (final chunk in response.stream) {
+            sink.add(chunk);
+            received += chunk.length;
+            if (mounted && contentLength > 0) {
+              setState(() {
+                _downloadProgress = (received / contentLength).clamp(0.0, 1.0);
+                final rxMb = (received / 1048576).toStringAsFixed(1);
+                final totMb = (contentLength / 1048576).toStringAsFixed(1);
+                _downloadStatus = 'Downloading PDF... $rxMb / $totMb MB';
+              });
+            }
+          }
+          await sink.flush();
+          await sink.close();
+          if (await partFile.length() < 1000) {
+            throw StateError('Downloaded PDF file appears incomplete.');
+          }
+          await partFile.rename(file.path);
+        } finally {
+          client.close();
         }
-        await file.writeAsBytes(res.bodyBytes, flush: true);
       }
 
       int count = widget.book.totalPages;
@@ -109,14 +139,29 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
       return Scaffold(
         backgroundColor: AppColors.canvas,
         appBar: AppBar(title: Text(widget.book.title)),
-        body: const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('Downloading & preparing book pages...'),
-            ],
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_downloadProgress != null)
+                  LinearProgressIndicator(
+                    value: _downloadProgress,
+                    minHeight: 8,
+                    borderRadius: BorderRadius.circular(8),
+                    color: AppColors.primarySage,
+                  )
+                else
+                  const CircularProgressIndicator(),
+                const SizedBox(height: 14),
+                Text(
+                  _downloadStatus,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -384,9 +429,15 @@ class _RenderedPdfPageState extends State<_RenderedPdfPage> {
       final path = await _pdfChannel.invokeMethod<String>('renderPage', {
         'path': widget.pdfPath,
         'pageIndex': widget.pageIndex,
-        'width': 1080,
+        'width': 960,
       });
       if (mounted) setState(() => _imagePath = path);
+      // Pre-render adjacent page silently for instant page flips
+      _pdfChannel.invokeMethod<String>('renderPage', {
+        'path': widget.pdfPath,
+        'pageIndex': widget.pageIndex + 1,
+        'width': 960,
+      }).catchError((_) => null);
     } catch (e) {
       if (mounted) setState(() => _err = e.toString());
     }

@@ -321,6 +321,20 @@ class _OrganizationDetailScreenState
                       for (final p in posts) ...[
                         RichAnnouncementCard(
                           post: p,
+                          onDelete: (isAdmin ||
+                                  (uid.isNotEmpty && p.authorUid == uid))
+                              ? () async {
+                                  final deleted =
+                                      await confirmAndDeleteAnnouncement(
+                                    context: context,
+                                    ref: ref,
+                                    post: p,
+                                  );
+                                  if (deleted && mounted) {
+                                    setState(() => _reloadSeed++);
+                                  }
+                                }
+                              : null,
                           onReadMore: () =>
                               showAnnouncementDetailDialog(context, p),
                           onReport: () async {

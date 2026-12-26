@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -167,6 +168,7 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
       }
       final savedToneId = prefs.getString('selected_alert_tone_id');
       final savedImageId = prefs.getString('selected_alert_image_id');
+      final cachedState = _loadOfflineSnapshot(prefs);
       state = state.copyWith(
         hasLoggedInOnce: loggedOnce,
         guideVideoSeen: guideSeen,
@@ -178,10 +180,165 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
         isGuestBrowsing: loggedOnce,
         selectedToneId: savedToneId,
         selectedAlertImageId: savedImageId,
+        user: cachedState.user,
+        followedMasjids: cachedState.followed,
+        activeMasjid: cachedState.activeMasjid,
+        activePrayerSettings: cachedState.settings,
+        notificationPreferences: cachedState.notifPrefs,
+        locale: cachedState.user != null
+            ? Locale(cachedState.user!.preferredLanguage)
+            : state.locale,
+        timeFormatMode: cachedState.user?.timeFormat ?? state.timeFormatMode,
       );
     } catch (_) {}
     await refresh();
     unawaited(_syncAlertAssetsOffline());
+  }
+
+  ({
+    AppUser? user,
+    List<Masjid> followed,
+    Masjid? activeMasjid,
+    ActivePrayerSettings settings,
+    NotificationPreferences notifPrefs,
+  }) _loadOfflineSnapshot(SharedPreferences prefs) {
+    AppUser? user;
+    List<Masjid> followed = const [];
+    Masjid? activeMasjid;
+    ActivePrayerSettings settings = const ActivePrayerSettings(uid: '');
+    NotificationPreferences notifPrefs = const NotificationPreferences();
+
+    try {
+      final rawUser = prefs.getString('offline_user_json');
+      if (rawUser != null && rawUser.isNotEmpty) {
+        user = AppUser.fromMap(
+          Map<String, dynamic>.from(jsonDecode(rawUser) as Map),
+        );
+      }
+    } catch (_) {}
+
+    try {
+      final rawFollowed = prefs.getString('offline_followed_masjids_json');
+      if (rawFollowed != null && rawFollowed.isNotEmpty) {
+        final list = jsonDecode(rawFollowed) as List;
+        followed = list
+            .map((e) => _masjidWithTimingsFromCache(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+    } catch (_) {}
+
+    try {
+      final rawActive = prefs.getString('offline_active_masjid_json');
+      if (rawActive != null && rawActive.isNotEmpty) {
+        activeMasjid = _masjidWithTimingsFromCache(
+          Map<String, dynamic>.from(jsonDecode(rawActive) as Map),
+        );
+      }
+    } catch (_) {}
+
+    try {
+      final rawSettings = prefs.getString('offline_active_settings_json');
+      if (rawSettings != null && rawSettings.isNotEmpty) {
+        final m = Map<String, dynamic>.from(jsonDecode(rawSettings) as Map);
+        settings = ActivePrayerSettings(
+          uid: (m['uid'] ?? '') as String,
+          activeMasjidId: m['activeMasjidId'] as String?,
+          alertsEnabled: m['alertsEnabled'] as bool? ?? false,
+          reminderOffsetsMinutes:
+              (m['reminderOffsetsMinutes'] as List?)?.cast<int>() ?? const [15],
+          enabledPrayers: (m['enabledPrayers'] as List?)?.cast<String>() ??
+              const ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'jumuah'],
+        );
+      }
+    } catch (_) {}
+
+    try {
+      final rawPrefs = prefs.getString('offline_notif_prefs_json');
+      if (rawPrefs != null && rawPrefs.isNotEmpty) {
+        final m = Map<String, dynamic>.from(jsonDecode(rawPrefs) as Map);
+        notifPrefs = NotificationPreferences(
+          prayerRemindersEnabled: m['prayerRemindersEnabled'] as bool? ?? true,
+          mosqueAnnouncementsEnabled:
+              m['mosqueAnnouncementsEnabled'] as bool? ?? true,
+          foundationAnnouncementsEnabled:
+              m['foundationAnnouncementsEnabled'] as bool? ?? true,
+          generalNotificationsEnabled:
+              m['generalNotificationsEnabled'] as bool? ?? true,
+        );
+      }
+    } catch (_) {}
+
+    return (
+      user: user,
+      followed: followed,
+      activeMasjid: activeMasjid,
+      settings: settings,
+      notifPrefs: notifPrefs,
+    );
+  }
+
+  static Masjid _masjidWithTimingsFromCache(Map<String, dynamic> map) {
+    final tRaw = map['timings'];
+    final timings = tRaw is Map
+        ? PrayerTimings.fromMap(Map<String, dynamic>.from(tRaw))
+        : null;
+    return Masjid.fromMap(map, timings: timings);
+  }
+
+  static Map<String, dynamic> _masjidToCacheMap(Masjid m) => {
+        ...m.toMap(),
+        'galleryUrls': m.galleryUrls,
+        if (m.timings != null) 'timings': m.timings!.toMap(),
+      };
+
+  Future<void> _persistOfflineSnapshot() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (state.user != null) {
+        await prefs.setString(
+          'offline_user_json',
+          jsonEncode(state.user!.toMap()),
+        );
+      } else {
+        await prefs.remove('offline_user_json');
+      }
+      await prefs.setString(
+        'offline_followed_masjids_json',
+        jsonEncode([for (final m in state.followedMasjids) _masjidToCacheMap(m)]),
+      );
+      if (state.activeMasjid != null) {
+        await prefs.setString(
+          'offline_active_masjid_json',
+          jsonEncode(_masjidToCacheMap(state.activeMasjid!)),
+        );
+      } else {
+        await prefs.remove('offline_active_masjid_json');
+      }
+      await prefs.setString(
+        'offline_active_settings_json',
+        jsonEncode({
+          'uid': state.activePrayerSettings.uid,
+          'activeMasjidId': state.activePrayerSettings.activeMasjidId,
+          'alertsEnabled': state.activePrayerSettings.alertsEnabled,
+          'reminderOffsetsMinutes':
+              state.activePrayerSettings.reminderOffsetsMinutes,
+          'enabledPrayers': state.activePrayerSettings.enabledPrayers,
+        }),
+      );
+      await prefs.setString(
+        'offline_notif_prefs_json',
+        jsonEncode({
+          'prayerRemindersEnabled':
+              state.notificationPreferences.prayerRemindersEnabled,
+          'mosqueAnnouncementsEnabled':
+              state.notificationPreferences.mosqueAnnouncementsEnabled,
+          'foundationAnnouncementsEnabled':
+              state.notificationPreferences.foundationAnnouncementsEnabled,
+          'generalNotificationsEnabled':
+              state.notificationPreferences.generalNotificationsEnabled,
+        }),
+      );
+    } catch (_) {}
   }
 
   Future<void> selectAlertTone(AlertAsset? tone) async {
@@ -274,12 +431,20 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
           .getCurrentUser()
           .timeout(const Duration(seconds: 6), onTimeout: () => state.user);
       if (user == null) {
+        // Only clear cached user/timings when genuinely signed out, NOT when offline.
+        final signedInOffline = _isSupabaseReady() &&
+            Supabase.instance.client.auth.currentUser != null;
+        if (signedInOffline) {
+          state = state.copyWith(isLoading: false);
+          return;
+        }
         state = state.copyWith(
           clearUser: true,
           isLoading: false,
           followedMasjids: const [],
           clearActiveMasjid: true,
         );
+        unawaited(_persistOfflineSnapshot());
         return;
       }
 
@@ -344,6 +509,7 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
         notificationPreferences: prefs,
         isLoading: false,
       );
+      unawaited(_persistOfflineSnapshot());
     } catch (_) {
       state = state.copyWith(isLoading: false);
     } finally {
@@ -492,6 +658,7 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
         notificationPrefs: state.notificationPreferences,
         prayerModes: state.prayerModes,
       );
+      unawaited(_persistOfflineSnapshot());
     } catch (e) {
       state = state.copyWith(
         activePrayerSettings: prevSettings,
@@ -516,6 +683,7 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
         notificationPrefs: prefs,
         prayerModes: state.prayerModes,
       );
+      unawaited(_persistOfflineSnapshot());
     } catch (e) {
       state = state.copyWith(notificationPreferences: prev);
       rethrow;
@@ -601,6 +769,7 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
   }
 
   Future<void> signOut() async {
+    await _persistOfflineSnapshot();
     await _repo.signOut();
     await _scheduler.syncActiveMosqueSchedule(
       activeMasjid: null,

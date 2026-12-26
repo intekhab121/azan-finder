@@ -228,31 +228,6 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
                       _batteryUnrestricted ? 'Allowed' : 'Set Unrestricted',
                   onTap: () => openAndroidAlarmSettings('battery'),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => openAndroidAlarmSettings('app_info'),
-                        icon: const Icon(Icons.settings_applications_outlined,
-                            size: 17),
-                        label: const Text('Auto-Start / App Info'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => triggerTestPrayerAlarm(
-                          masjidName: 'Azan Finder Preview',
-                          prayerLabel: 'Fajr',
-                          jamaatDisplay: '05:15 AM',
-                        ),
-                        icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                        label: const Text('Test Alarm'),
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),

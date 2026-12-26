@@ -18,8 +18,10 @@ import 'package:smart_masjid_network/features/masjid/mosque_admin_dashboard.dart
 import 'package:smart_masjid_network/features/onboarding/guide_video_screen.dart';
 import 'package:smart_masjid_network/features/organizations/organization_detail_screen.dart';
 import 'package:smart_masjid_network/features/profile/profile_screen.dart';
+import 'package:smart_masjid_network/features/quran/quran_hub_screen.dart';
 import 'package:smart_masjid_network/features/quran/quran_index_data.dart';
 import 'package:smart_masjid_network/features/super_admin/alert_assets_screen.dart';
+import 'package:smart_masjid_network/features/super_admin/super_admin_dashboard.dart';
 import 'package:smart_masjid_network/features/tools/qibla_screen.dart';
 import 'package:smart_masjid_network/features/tools/tasbih_screen.dart';
 import 'package:smart_masjid_network/main.dart';
@@ -430,13 +432,16 @@ void main() {
         await tester.enterText(find.byType(TextField).first, 'ahmad@smartmasjid.in');
         await tester.enterText(find.byType(TextField).last, 'password123');
         await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
 
         expect(find.text('Welcome to Azan Finder'), findsOneWidget);
         await tester.tap(find.text('Continue to App'));
         await tester.pumpAndSettle();
 
         expect(find.text('Enable Essential Permissions'), findsOneWidget);
+        expect(find.text('Auto-Start / App Info'), findsNothing);
+        expect(find.text('Test Alarm'), findsNothing);
         expect(find.text('Continue to Home'), findsNothing);
         expect(find.text('Set up later in Settings'), findsNothing);
         expect(find.text('1. Location Access'), findsOneWidget);
@@ -806,6 +811,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.textContaining('Community'), findsWidgets);
+        expect(find.text('About This Masjid'), findsNothing);
 
         // 4. OrganizationDetailScreen opens cleanly & renders foundation messages
         const testOrg = Organization(
@@ -871,9 +877,68 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('Welcome to Azan Finder'), findsOneWidget);
         expect(find.text('Continue to App'), findsOneWidget);
+
+        // 6. Announcement delete permission + Super Admin Console icon tabs + Quran Offline card
+        final superAdminRepo = LocalSmartMasjidRepository()
+          ..switchActiveUserForTesting('u_super_admin');
+        final post = await superAdminRepo.publishAnnouncement(
+          sourceType: 'masjid',
+          sourceId: 'm_lal_1',
+          category: 'community',
+          title: '',
+          description: 'Clean single notice details text',
+        );
+        superAdminRepo.switchActiveUserForTesting('u_namazi');
+        await expectLater(
+          () => superAdminRepo.deleteAnnouncement(post.announcementId),
+          throwsStateError,
+        );
+        superAdminRepo.switchActiveUserForTesting('u_super_admin');
+        await superAdminRepo.deleteAnnouncement(post.announcementId);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(superAdminRepo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const SuperAdminDashboard(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Pending Mosques'), findsOneWidget);
+        expect(find.text('Duplicates'), findsOneWidget);
+        expect(find.text('Live Verified'), findsOneWidget);
+        await tester.tap(find.text('Duplicates'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Duplicate Candidates'), findsOneWidget);
+        await tester.tap(find.text('Live Verified'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Live Verified Mosques'), findsOneWidget);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const QuranHubScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Save Full Quran Offline'), findsOneWidget);
       },
     );
   });
