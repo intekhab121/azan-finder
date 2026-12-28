@@ -20,8 +20,10 @@ import 'package:smart_masjid_network/features/organizations/organization_detail_
 import 'package:smart_masjid_network/features/profile/profile_screen.dart';
 import 'package:smart_masjid_network/features/quran/quran_hub_screen.dart';
 import 'package:smart_masjid_network/features/quran/quran_index_data.dart';
+import 'package:smart_masjid_network/features/skills/skills_screen.dart';
 import 'package:smart_masjid_network/features/super_admin/alert_assets_screen.dart';
 import 'package:smart_masjid_network/features/super_admin/super_admin_dashboard.dart';
+import 'package:smart_masjid_network/features/tools/hijri_calendar_screen.dart';
 import 'package:smart_masjid_network/features/tools/qibla_screen.dart';
 import 'package:smart_masjid_network/features/tools/tasbih_screen.dart';
 import 'package:smart_masjid_network/main.dart';
@@ -938,7 +940,76 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Save Full Quran Offline'), findsOneWidget);
+        expect(find.text('Save Full Quran Offline'), findsNothing);
+        expect(QuranIndexData.pageUrl(2), contains('cdn.jsdelivr.net'));
+
+        // 7. YouTube ID parser, Skills UI, and Hijri Calendar dual-events
+        expect(
+          SkillVideo.extractYoutubeId('https://youtu.be/rfscVS0vtbw'),
+          'rfscVS0vtbw',
+        );
+        expect(
+          SkillVideo.extractYoutubeId(
+            'https://www.youtube.com/watch?v=8DvywoWv6fI',
+          ),
+          '8DvywoWv6fI',
+        );
+        expect(
+          SkillVideo.extractYoutubeId('https://www.youtube.com/live/abc12345678'),
+          'abc12345678',
+        );
+
+        await superAdminRepo.upsertSkillVideo(
+          SkillVideo(
+            videoId: 'vid_py_1',
+            categoryId: 'skill_python',
+            title: 'Python Full 3-Hour Course',
+            youtubeUrl: 'https://youtu.be/rfscVS0vtbw',
+            youtubeId: 'rfscVS0vtbw',
+            durationLabel: '3h 10m',
+            isLive: false,
+            createdAt: DateTime.now(),
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(superAdminRepo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const SkillsScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Skills & Learning'), findsOneWidget);
+        expect(find.text('Add More Skill'), findsOneWidget);
+        expect(find.text('Python & Data Science'), findsOneWidget);
+
+        await tester.tap(find.text('Python & Data Science'));
+        await tester.pumpAndSettle();
+        expect(find.text('Python Full 3-Hour Course'), findsOneWidget);
+        expect(find.text('3h 10m'), findsOneWidget);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: const HijriCalendarScreen(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('1st Ramadan'),
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.textContaining('Islamic Festivals'), findsOneWidget);
+        expect(find.text('Eid al-Fitr'), findsOneWidget);
+        expect(find.text('1st Ramadan'), findsOneWidget);
       },
     );
   });

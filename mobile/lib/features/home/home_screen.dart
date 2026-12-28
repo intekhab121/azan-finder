@@ -14,6 +14,7 @@ import '../masjid/create_masjid_screen.dart';
 import '../masjid/mosque_admin_dashboard.dart';
 import '../masjid/prayer_times_screen.dart';
 import '../quran/quran_hub_screen.dart';
+import '../skills/skills_screen.dart';
 import '../super_admin/super_admin_dashboard.dart';
 import '../tools/hijri_calendar_screen.dart';
 import '../tools/names_of_allah_screen.dart';
@@ -279,101 +280,147 @@ class HomeScreen extends ConsumerWidget {
                             : const MyMasjidsScreen(),
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              next.prayerName,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Icon(Icons.nightlight_round,
-                                color: Colors.white70, size: 16),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          TimeUtils.formatTime(
-                            next.jamaat24h,
-                            use24Hour: use24h,
-                          ),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 34,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.11),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color:
+                                const Color(0xFFF3D48B).withValues(alpha: 0.28),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Text(
-                                'Next prayer in ${TimeUtils.formatCountdown(next.timeRemaining)} • ${activeMasjid?.name ?? 'Local Schedule'}',
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(18),
-                              onTap: () => ref
-                                  .read(appSessionProvider.notifier)
-                                  .cyclePrayerSoundMode(next.prayerKey),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.18),
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      switch (nextMode) {
-                                        PrayerAlertSoundMode.sound =>
-                                          Icons.volume_up_rounded,
-                                        PrayerAlertSoundMode.vibrate =>
-                                          Icons.vibration_rounded,
-                                        PrayerAlertSoundMode.silent =>
-                                          Icons.volume_off_rounded,
-                                      },
-                                      size: 16,
-                                      color: Colors.white,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      switch (nextMode) {
-                                        PrayerAlertSoundMode.sound => 'Sound',
-                                        PrayerAlertSoundMode.vibrate =>
-                                          'Vibrate',
-                                        PrayerAlertSoundMode.silent => 'Muted',
-                                      },
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF3D48B)
+                                        .withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        next.prayerName,
+                                        style: const TextStyle(
+                                          color: Color(0xFFF6DF9E),
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 5),
+                                      const Icon(
+                                        Icons.nightlight_round,
+                                        color: Color(0xFFF6DF9E),
+                                        size: 14,
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                                const Spacer(),
+                                Text(
+                                  'in ${TimeUtils.formatCountdown(next.timeRemaining)}',
+                                  style: const TextStyle(
+                                    color: Color(0xFFF3D48B),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              TimeUtils.formatTime(
+                                next.jamaat24h,
+                                use24Hour: use24h,
                               ),
+                              style: const TextStyle(
+                                color: Color(0xFFFCF9F0),
+                                fontSize: 34,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    activeMasjid?.name ??
+                                        'Local Reference Schedule',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFFDDEAE2),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(18),
+                                  onTap: () => ref
+                                      .read(appSessionProvider.notifier)
+                                      .cyclePrayerSoundMode(next.prayerKey),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          switch (nextMode) {
+                                            PrayerAlertSoundMode.sound =>
+                                              Icons.volume_up_rounded,
+                                            PrayerAlertSoundMode.vibrate =>
+                                              Icons.vibration_rounded,
+                                            PrayerAlertSoundMode.silent =>
+                                              Icons.volume_off_rounded,
+                                          },
+                                          size: 16,
+                                          color: const Color(0xFFFCF9F0),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          switch (nextMode) {
+                                            PrayerAlertSoundMode.sound =>
+                                              'Sound',
+                                            PrayerAlertSoundMode.vibrate =>
+                                              'Vibrate',
+                                            PrayerAlertSoundMode.silent =>
+                                              'Muted',
+                                          },
+                                          style: const TextStyle(
+                                            color: Color(0xFFFCF9F0),
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                      ),
                   ),
                 ],
               ),
@@ -394,7 +441,7 @@ class HomeScreen extends ConsumerWidget {
                         Row(
                           children: [
                             MosqueThumbnail(
-                              photoUrl: activeMasjid?.photoUrl,
+                              photoUrl: activeMasjid?.displayPhotoUrl,
                               size: 48,
                               isVerified: activeMasjid?.isVerified ?? false,
                             ),
@@ -475,12 +522,15 @@ class HomeScreen extends ConsumerWidget {
                                       Expanded(
                                         child: Text(
                                           'Adhan ${TimeUtils.formatTime(row.adhan, use24Hour: use24h)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                             fontSize: 12,
                                             color: AppColors.textSecondary,
                                           ),
                                         ),
                                       ),
+                                      const SizedBox(width: 10),
                                       Text(
                                         TimeUtils.formatTime(
                                           row.jamaat,
@@ -730,58 +780,83 @@ class HomeScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
 
-                // Active Prayer Mosque & Followed Masjids quick strip
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.softBorder),
+                // Skills & Career Learning Banner matching the Ilmora UI layout
+                InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SkillsScreen()),
                   ),
-                  child: Row(
-                    children: [
-                      const CircleAvatar(
-                        backgroundColor: AppColors.softContainer,
-                        child: Icon(
-                          Icons.notifications_active_rounded,
-                          color: AppColors.primarySage,
-                        ),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF0B3F2C), Color(0xFF166144)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              activeMasjid?.name ?? 'Select Active Prayer Mosque',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                              ),
-                            ),
-                            Text(
-                              activeMasjid != null &&
-                                      session.activePrayerSettings.alertsEnabled
-                                  ? 'Alerts active • ${session.followedMasjids.length} followed'
-                                  : 'Follow multiple masjids • 1 active alert rule',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      FilledButton.tonal(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const MyMasjidsScreen(),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3D48B)
+                                .withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(
+                            Icons.school_rounded,
+                            color: Color(0xFFF3D48B),
+                            size: 26,
                           ),
                         ),
-                        child: const Text('My Masjids'),
-                      ),
-                    ],
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Skills & Live Classes',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  color: Color(0xFFFCF9F0),
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Python, Web, AI, Design & Career Courses',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFFDCEADF),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.accentGold,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            'Explore',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primaryDeep,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 if (session.user?.role == UserRole.mosqueAdmin ||

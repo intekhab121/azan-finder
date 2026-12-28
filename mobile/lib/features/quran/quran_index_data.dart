@@ -47,7 +47,7 @@ class QuranIndexData {
   static const int lastReadingPage = 611;
 
   static const String remoteBaseUrl =
-      'https://raw.githubusercontent.com/intekhab121/azan-finder/main/quran_pages';
+      'https://cdn.jsdelivr.net/gh/intekhab121/azan-finder@main/quran_pages';
 
   static String pageFileName(int mushafPage) {
     final safe = mushafPage.clamp(1, totalMushafPages);

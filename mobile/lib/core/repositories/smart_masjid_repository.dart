@@ -193,4 +193,12 @@ abstract class SmartMasjidRepository {
   Future<List<AlertAsset>> getAlertAssets({String? assetType});
   Future<AlertAsset> upsertAlertAsset(AlertAsset asset);
   Future<void> deleteAlertAsset(String assetId);
+
+  // Skills Learning Categories & YouTube Videos/Live Classes
+  Future<List<SkillCategory>> getSkillCategories();
+  Future<SkillCategory> upsertSkillCategory(SkillCategory category);
+  Future<void> deleteSkillCategory(String categoryId);
+  Future<List<SkillVideo>> getSkillVideos(String categoryId);
+  Future<SkillVideo> upsertSkillVideo(SkillVideo video);
+  Future<void> deleteSkillVideo(String videoId);
 }

@@ -1,30 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Soft Mint-White & Deep Emerald-Sage theme matching the reference UI mockups.
+/// Warm Cream Off-White & Deep Forest Emerald theme (zero bright white glare)
+/// inspired by the calm Islamic academic UI aesthetic.
 class AppColors {
   AppColors._();
 
-  // Light Palette (Soft Mint-White + Calm Emerald)
-  static const Color canvas = Color(0xFFF3F8F5);
-  static const Color surface = Color(0xFFFFFFFF);
-  static const Color softContainer = Color(0xFFE0F1E7);
-  static const Color softMintTint = Color(0xFFEAF5EE);
-  static const Color softBorder = Color(0xFFD9E7DF);
+  // Light Palette (Warm Cream-Ivory + Forest Emerald + Warm Gold)
+  static const Color canvas = Color(0xFFF3F0E6);
+  static const Color surface = Color(0xFFFAF7EF);
+  static const Color softContainer = Color(0xFFE5ECE4);
+  static const Color softMintTint = Color(0xFFEDE9DC);
+  static const Color softBorder = Color(0xFFDDD7C7);
 
-  static const Color primarySage = Color(0xFF0F6B47);
-  static const Color primaryDeep = Color(0xFF0B5337);
-  static const Color secondaryJade = Color(0xFF3A8D6B);
-  static const Color textPrimary = Color(0xFF10241B);
-  static const Color textSecondary = Color(0xFF5A7065);
+  static const Color primarySage = Color(0xFF135D41);
+  static const Color primaryDeep = Color(0xFF0B3D2A);
+  static const Color secondaryJade = Color(0xFF2D7D5C);
+  static const Color accentGold = Color(0xFFD59B38);
+  static const Color accentGoldBg = Color(0xFFFCF2D9);
+  static const Color textPrimary = Color(0xFF14241D);
+  static const Color textSecondary = Color(0xFF5D6D63);
 
   // Verification Status Indicators
-  static const Color verifiedGreen = Color(0xFF168358);
-  static const Color verifiedBg = Color(0xFFE3F3EA);
-  static const Color unlistedRed = Color(0xFFC94B4B);
+  static const Color verifiedGreen = Color(0xFF167E53);
+  static const Color verifiedBg = Color(0xFFE3F0E7);
+  static const Color unlistedRed = Color(0xFFC44D4D);
   static const Color unlistedBg = Color(0xFFFAEAEA);
   static const Color pendingAmber = Color(0xFFB58238);
-  static const Color pendingBg = Color(0xFFFAF3E4);
+  static const Color pendingBg = Color(0xFFFAF1DC);
 
   // Dark Palette
   static const Color darkCanvas = Color(0xFF101914);

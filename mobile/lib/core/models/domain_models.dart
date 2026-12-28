@@ -852,3 +852,115 @@ class AlertAsset {
         'is_default': isDefault,
       };
 }
+
+class SkillCategory {
+  final String categoryId;
+  final String title;
+  final String subtitle;
+  final String iconKey;
+  final int sortOrder;
+
+  const SkillCategory({
+    required this.categoryId,
+    required this.title,
+    this.subtitle = '',
+    this.iconKey = 'code',
+    this.sortOrder = 0,
+  });
+
+  factory SkillCategory.fromMap(Map<String, dynamic> map) {
+    return SkillCategory(
+      categoryId: (map['category_id'] ?? map['categoryId'] ?? '') as String,
+      title: (map['title'] ?? '') as String,
+      subtitle: (map['subtitle'] ?? '') as String,
+      iconKey: (map['icon_key'] ?? map['iconKey'] ?? 'code') as String,
+      sortOrder: (map['sort_order'] ?? map['sortOrder'] ?? 0) as int,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'category_id': categoryId,
+        'title': title,
+        'subtitle': subtitle,
+        'icon_key': iconKey,
+        'sort_order': sortOrder,
+      };
+}
+
+class SkillVideo {
+  final String videoId;
+  final String categoryId;
+  final String title;
+  final String youtubeUrl;
+  final String youtubeId;
+  final String durationLabel;
+  final bool isLive;
+  final DateTime createdAt;
+
+  const SkillVideo({
+    required this.videoId,
+    required this.categoryId,
+    required this.title,
+    required this.youtubeUrl,
+    required this.youtubeId,
+    this.durationLabel = '',
+    this.isLive = false,
+    required this.createdAt,
+  });
+
+  String get thumbnailUrl =>
+      youtubeId.isNotEmpty ? 'https://img.youtube.com/vi/$youtubeId/hqdefault.jpg' : '';
+
+  static String extractYoutubeId(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return '';
+    if (RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(trimmed)) {
+      return trimmed;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      if (uri.host.contains('youtu.be') && uri.pathSegments.isNotEmpty) {
+        return uri.pathSegments.first.trim();
+      }
+      final vParam = uri.queryParameters['v'];
+      if (vParam != null && vParam.trim().isNotEmpty) {
+        return vParam.trim();
+      }
+      for (final segKey in ['live', 'shorts', 'embed', 'v']) {
+        final idx = uri.pathSegments.indexOf(segKey);
+        if (idx >= 0 && idx + 1 < uri.pathSegments.length) {
+          return uri.pathSegments[idx + 1].trim();
+        }
+      }
+    }
+    final m = RegExp(r'(?:v=|\/)([0-9A-Za-z_-]{11})(?:[?&\/]|$)').firstMatch(trimmed);
+    return m?.group(1) ?? '';
+  }
+
+  factory SkillVideo.fromMap(Map<String, dynamic> map) {
+    final rawUrl = (map['youtube_url'] ?? map['youtubeUrl'] ?? '') as String;
+    final rawId = (map['youtube_id'] ?? map['youtubeId'] ?? '') as String;
+    return SkillVideo(
+      videoId: (map['video_id'] ?? map['videoId'] ?? '') as String,
+      categoryId: (map['category_id'] ?? map['categoryId'] ?? '') as String,
+      title: (map['title'] ?? '') as String,
+      youtubeUrl: rawUrl,
+      youtubeId: rawId.isNotEmpty ? rawId : extractYoutubeId(rawUrl),
+      durationLabel:
+          (map['duration_label'] ?? map['durationLabel'] ?? '') as String,
+      isLive: (map['is_live'] ?? map['isLive'] ?? false) as bool,
+      createdAt: DateTime.tryParse((map['created_at'] ?? '').toString()) ??
+          DateTime.now(),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'video_id': videoId,
+        'category_id': categoryId,
+        'title': title,
+        'youtube_url': youtubeUrl,
+        'youtube_id': youtubeId,
+        'duration_label': durationLabel,
+        'is_live': isLive,
+      };
+}

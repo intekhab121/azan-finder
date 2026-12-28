@@ -1,9 +1,9 @@
+import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/providers/app_providers.dart';
@@ -437,49 +437,28 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
 class QuranCacheHelper {
   QuranCacheHelper._();
 
-  static final Map<int, File> _memoryCache = {};
-  static Directory? _cacheDir;
+  static const int _maxRamPages = 10;
+  static final LinkedHashMap<int, Uint8List> _memoryCache =
+      LinkedHashMap<int, Uint8List>();
 
-  static Future<Directory> cacheDirectory() async {
-    if (_cacheDir != null) return _cacheDir!;
-    final dir = await getApplicationDocumentsDirectory();
-    final cacheDir = Directory('${dir.path}/quran_pages');
-    if (!await cacheDir.exists()) {
-      await cacheDir.create(recursive: true);
+  static Uint8List? getCachedBytes(int page) => _memoryCache[page];
+
+  static Future<Uint8List?> fetchOnline(int page) async {
+    final existing = _memoryCache.remove(page);
+    if (existing != null) {
+      _memoryCache[page] = existing; // Refresh LRU order
+      return existing;
     }
-    _cacheDir = cacheDir;
-    return cacheDir;
-  }
-
-  static Future<int> countCachedPages() async {
     try {
-      final dir = await cacheDirectory();
-      return await dir
-          .list()
-          .where((e) => e is File && e.path.endsWith('.jpg'))
-          .length;
-    } catch (_) {
-      return 0;
-    }
-  }
-
-  static Future<File?> ensureCached(int page) async {
-    final inMem = _memoryCache[page];
-    if (inMem != null) return inMem;
-    try {
-      final cacheDir = await cacheDirectory();
-      final file = File('${cacheDir.path}/${QuranIndexData.pageFileName(page)}');
-      if (await file.exists() && await file.length() > 1000) {
-        _memoryCache[page] = file;
-        return file;
-      }
       final res = await http
           .get(Uri.parse(QuranIndexData.pageUrl(page)))
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.bodyBytes.length > 1000) {
-        await file.writeAsBytes(res.bodyBytes, flush: true);
-        _memoryCache[page] = file;
-        return file;
+        if (_memoryCache.length >= _maxRamPages) {
+          _memoryCache.remove(_memoryCache.keys.first);
+        }
+        _memoryCache[page] = res.bodyBytes;
+        return res.bodyBytes;
       }
     } catch (_) {}
     return null;
@@ -491,29 +470,32 @@ class _MushafPageImage extends StatefulWidget {
 
   const _MushafPageImage({required this.mushafPage});
 
-  static Future<File?> ensureCached(int page) =>
-      QuranCacheHelper.ensureCached(page);
+  static Future<Uint8List?> ensureCached(int page) =>
+      QuranCacheHelper.fetchOnline(page);
 
   @override
   State<_MushafPageImage> createState() => _MushafPageImageState();
 }
 
 class _MushafPageImageState extends State<_MushafPageImage> {
-  File? _cachedFile;
+  Uint8List? _bytes;
   bool _failed = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _bytes = QuranCacheHelper.getCachedBytes(widget.mushafPage);
+    if (_bytes == null) {
+      _load();
+    }
   }
 
   Future<void> _load() async {
-    final file = await _MushafPageImage.ensureCached(widget.mushafPage);
+    final bytes = await _MushafPageImage.ensureCached(widget.mushafPage);
     if (!mounted) return;
-    if (file != null) {
+    if (bytes != null) {
       setState(() {
-        _cachedFile = file;
+        _bytes = bytes;
         _failed = false;
       });
     } else {
@@ -530,8 +512,8 @@ class _MushafPageImageState extends State<_MushafPageImage> {
         builder: (context, constraints) => Container(
           width: constraints.maxWidth,
           height: constraints.maxHeight,
-          color: const Color(0xFFFDFBF5),
-          child: _cachedFile != null
+          color: const Color(0xFFFAF6EB),
+          child: _bytes != null
               ? SingleChildScrollView(
                   padding: EdgeInsets.only(
                     top: MediaQuery.of(context).padding.top + 4,
@@ -544,10 +526,11 @@ class _MushafPageImageState extends State<_MushafPageImage> {
                           12,
                     ),
                     child: Center(
-                      child: Image.file(
-                        _cachedFile!,
+                      child: Image.memory(
+                        _bytes!,
                         width: constraints.maxWidth,
                         fit: BoxFit.fitWidth,
+                        gaplessPlayback: true,
                       ),
                     ),
                   ),
@@ -558,7 +541,7 @@ class _MushafPageImageState extends State<_MushafPageImage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(
-                              Icons.menu_book_rounded,
+                              Icons.wifi_off_rounded,
                               size: 52,
                               color: AppColors.primarySage,
                             ),
@@ -572,10 +555,9 @@ class _MushafPageImageState extends State<_MushafPageImage> {
                             ),
                             const SizedBox(height: 6),
                             const Text(
-                              'Connect to the internet once to cache this page offline.',
+                              'Internet connection required to read Quran online.',
                               textAlign: TextAlign.center,
-                              style:
-                                  TextStyle(color: AppColors.textSecondary),
+                              style: TextStyle(color: AppColors.textSecondary),
                             ),
                             const SizedBox(height: 12),
                             FilledButton.tonal(
@@ -583,7 +565,7 @@ class _MushafPageImageState extends State<_MushafPageImage> {
                                 setState(() => _failed = false);
                                 _load();
                               },
-                              child: const Text('Retry Download'),
+                              child: const Text('Retry'),
                             ),
                           ],
                         )
@@ -594,8 +576,7 @@ class _MushafPageImageState extends State<_MushafPageImage> {
                             SizedBox(height: 10),
                             Text(
                               'Loading Mushaf page...',
-                              style:
-                                  TextStyle(color: AppColors.textSecondary),
+                              style: TextStyle(color: AppColors.textSecondary),
                             ),
                           ],
                         ),

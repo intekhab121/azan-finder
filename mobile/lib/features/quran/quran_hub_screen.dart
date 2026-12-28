@@ -21,53 +21,12 @@ class QuranHubScreen extends ConsumerStatefulWidget {
 class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
   int _lastPage = QuranIndexData.firstReadingPage;
   int _visitedCount = 0;
-  int _offlinePagesCount = 0;
-  bool _downloadingOffline = false;
-  bool _cancelOffline = false;
   List<QuranBookmark> _bookmarks = const [];
 
   @override
   void initState() {
     super.initState();
     _loadState();
-    _refreshOfflineCount();
-  }
-
-  @override
-  void dispose() {
-    _cancelOffline = true;
-    super.dispose();
-  }
-
-  Future<void> _refreshOfflineCount() async {
-    final count = await QuranCacheHelper.countCachedPages();
-    if (mounted) setState(() => _offlinePagesCount = count);
-  }
-
-  Future<void> _startOfflineDownload() async {
-    if (_downloadingOffline) {
-      setState(() => _cancelOffline = true);
-      return;
-    }
-    setState(() {
-      _downloadingOffline = true;
-      _cancelOffline = false;
-    });
-    const batchSize = 8;
-    for (var start = 1;
-        start <= QuranIndexData.totalMushafPages && !_cancelOffline;
-        start += batchSize) {
-      final end = (start + batchSize - 1).clamp(1, QuranIndexData.totalMushafPages);
-      await Future.wait([
-        for (var p = start; p <= end; p++) QuranCacheHelper.ensureCached(p),
-      ]);
-      final count = await QuranCacheHelper.countCachedPages();
-      if (!mounted) return;
-      setState(() => _offlinePagesCount = count);
-    }
-    if (mounted) {
-      setState(() => _downloadingOffline = false);
-    }
   }
 
   Future<void> _loadState() async {
@@ -319,78 +278,6 @@ class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // Offline Quran Pack Card
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.softMintTint,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.softBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            _offlinePagesCount >= QuranIndexData.totalMushafPages
-                                ? Icons.offline_pin_rounded
-                                : Icons.cloud_download_outlined,
-                            color: AppColors.primarySage,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _offlinePagesCount >=
-                                          QuranIndexData.totalMushafPages
-                                      ? 'Quran Saved Offline'
-                                      : 'Save Full Quran Offline',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                Text(
-                                  '$_offlinePagesCount / ${QuranIndexData.totalMushafPages} pages cached locally',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (_offlinePagesCount <
-                              QuranIndexData.totalMushafPages)
-                            FilledButton.tonal(
-                              onPressed: _startOfflineDownload,
-                              child: Text(
-                                _downloadingOffline ? 'Pause' : 'Download',
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (_downloadingOffline || _offlinePagesCount > 0) ...[
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: (_offlinePagesCount /
-                                    QuranIndexData.totalMushafPages)
-                                .clamp(0.0, 1.0),
-                            minHeight: 6,
-                            backgroundColor: Colors.white,
-                            color: AppColors.primarySage,
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),

@@ -19,7 +19,7 @@ class MosqueSkylineHeader extends StatelessWidget {
       constraints: BoxConstraints(minHeight: height),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFFD6EDE0), Color(0xFFEAF5EE), Color(0xFFF3F8F5)],
+          colors: [Color(0xFFE4E6D9), Color(0xFFEFECE1), Color(0xFFF3F0E6)],
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
         ),
@@ -36,8 +36,8 @@ class MosqueSkylineHeader extends StatelessWidget {
   }
 }
 
-/// Deep emerald header with mosque dome silhouette used across the 3-tab
-/// Azan Finder UI (Home, Explore, Tools, Community, Profile).
+/// Deep emerald header with warm gold crescent & mosque dome silhouette matching
+/// the Ilmora / Azan Finder UI aesthetic.
 class EmeraldMosqueHeader extends StatelessWidget {
   final Widget child;
   final double minHeight;
@@ -56,14 +56,14 @@ class EmeraldMosqueHeader extends StatelessWidget {
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            Color(0xFF0A5C3B),
-            Color(0xFF0F6B47),
-            Color(0xFF1E8359),
+            Color(0xFF083927),
+            Color(0xFF0F5138),
+            Color(0xFF196C4C),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -71,7 +71,7 @@ class EmeraldMosqueHeader extends StatelessWidget {
           const Positioned.fill(
             child: CustomPaint(
               painter: _SkylineSilhouettePainter(
-                alpha: 0.14,
+                alpha: 0.16,
                 isDarkBg: true,
               ),
             ),
@@ -95,17 +95,22 @@ class _SkylineSilhouettePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = (isDarkBg ? Colors.white : const Color(0xFF1A7B55))
+      ..color = (isDarkBg ? const Color(0xFFE6C87A) : const Color(0xFF145C40))
           .withValues(alpha: alpha)
       ..style = PaintingStyle.fill;
 
+    // Subtle warm crescent moon in the upper-right sky
+    final moonPaint = Paint()
+      ..color = (isDarkBg ? const Color(0xFFF3D78B) : const Color(0xFF145C40))
+          .withValues(alpha: isDarkBg ? 0.34 : 0.14)
+      ..style = PaintingStyle.fill;
     canvas.drawCircle(
       Offset(size.width * 0.72, size.height * 0.24),
       13,
-      paint,
+      moonPaint,
     );
     final cut = Paint()
-      ..color = isDarkBg ? const Color(0xFF14724C) : const Color(0xFFDCEEE4)
+      ..color = isDarkBg ? const Color(0xFF12573C) : const Color(0xFFECE9DD)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(
       Offset(size.width * 0.72 + 5, size.height * 0.24 - 3),

@@ -33,6 +33,51 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   final List<HadithBook> _hadithBooks = [];
   final List<TasbihDua> _tasbihDuas = [];
   final List<AlertAsset> _alertAssets = [];
+  final List<SkillCategory> _skillCategories = [
+    const SkillCategory(
+      categoryId: 'skill_python',
+      title: 'Python & Data Science',
+      subtitle: 'Coding, Pandas & Automation',
+      iconKey: 'python',
+      sortOrder: 1,
+    ),
+    const SkillCategory(
+      categoryId: 'skill_web',
+      title: 'Web Development (HTML, CSS, JS)',
+      subtitle: 'Frontend & Backend Sites',
+      iconKey: 'web',
+      sortOrder: 2,
+    ),
+    const SkillCategory(
+      categoryId: 'skill_ai',
+      title: 'AI / ML',
+      subtitle: 'Prompting, Agents & Models',
+      iconKey: 'ai',
+      sortOrder: 3,
+    ),
+    const SkillCategory(
+      categoryId: 'skill_excel',
+      title: 'Excel & Data Analysis',
+      subtitle: 'Sheets, Formulas & Dashboards',
+      iconKey: 'excel',
+      sortOrder: 4,
+    ),
+    const SkillCategory(
+      categoryId: 'skill_design',
+      title: 'Graphic Design & Video Editing',
+      subtitle: 'Canva, Posters & Reels',
+      iconKey: 'design',
+      sortOrder: 5,
+    ),
+    const SkillCategory(
+      categoryId: 'skill_comm',
+      title: 'Communication & English',
+      subtitle: 'Spoken English & Career Prep',
+      iconKey: 'comm',
+      sortOrder: 6,
+    ),
+  ];
+  final List<SkillVideo> _skillVideos = [];
   final Map<String, List<QuranBookmark>> _quranBookmarks = {};
 
   LocalSmartMasjidRepository({bool seedDemoData = true}) {
@@ -1199,5 +1244,50 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       throw StateError('Only Super Administrators can delete alert assets.');
     }
     _alertAssets.removeWhere((a) => a.assetId == assetId);
+  }
+
+  @override
+  Future<List<SkillCategory>> getSkillCategories() async =>
+      List.unmodifiable(_skillCategories);
+
+  @override
+  Future<SkillCategory> upsertSkillCategory(SkillCategory category) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can manage skill categories.');
+    }
+    _skillCategories.removeWhere((c) => c.categoryId == category.categoryId);
+    _skillCategories.add(category);
+    return category;
+  }
+
+  @override
+  Future<void> deleteSkillCategory(String categoryId) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete skill categories.');
+    }
+    _skillCategories.removeWhere((c) => c.categoryId == categoryId);
+    _skillVideos.removeWhere((v) => v.categoryId == categoryId);
+  }
+
+  @override
+  Future<List<SkillVideo>> getSkillVideos(String categoryId) async =>
+      _skillVideos.where((v) => v.categoryId == categoryId).toList();
+
+  @override
+  Future<SkillVideo> upsertSkillVideo(SkillVideo video) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add skill links.');
+    }
+    _skillVideos.removeWhere((v) => v.videoId == video.videoId);
+    _skillVideos.insert(0, video);
+    return video;
+  }
+
+  @override
+  Future<void> deleteSkillVideo(String videoId) async {
+    if (_currentUser?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete skill links.');
+    }
+    _skillVideos.removeWhere((v) => v.videoId == videoId);
   }
 }

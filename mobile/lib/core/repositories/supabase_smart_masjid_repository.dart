@@ -232,15 +232,44 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     bool simulatePlacesUnavailable = false,
   }) async {
     final qLower = query.trim().toLowerCase();
-    final rows = await _withTlsRetry(
-      () => _client
-          .from('masjids')
-          .select('*, prayer_timings(*)')
-          .eq('verification_status', 'verified')
-          .limit(120),
-    );
+    List<Masjid> allVerified = [];
+    try {
+      final rpcRows = await _withTlsRetry(
+        () => _client.rpc(
+          'search_masjids_near',
+          params: {
+            'p_lat': latitude,
+            'p_lng': longitude,
+            'p_radius_km': qLower.isEmpty ? 50.0 : 500.0,
+            'p_query': query.trim(),
+            'p_limit': 60,
+            'p_offset': 0,
+          },
+        ),
+      );
+      if (rpcRows is List) {
+        for (final raw in rpcRows) {
+          final row = Map<String, dynamic>.from(raw as Map);
+          final mMap = row['masjid'] as Map?;
+          if (mMap == null) continue;
+          final combined = Map<String, dynamic>.from(mMap);
+          if (row['timings'] != null) {
+            combined['prayer_timings'] = row['timings'];
+          }
+          allVerified.add(_masjidFromRow(combined));
+        }
+      }
+    } catch (_) {
+      final rows = await _withTlsRetry(
+        () => _client
+            .from('masjids')
+            .select('*, prayer_timings(*)')
+            .eq('verification_status', 'verified')
+            .limit(60),
+      );
+      allVerified = [for (final raw in rows) _masjidFromRow(raw)];
+    }
 
-    final allVerified = [for (final raw in rows) _masjidFromRow(raw)];
     final internalMasjids = <Masjid>[];
     final fuzzyMatchedIds = <String>{};
 
@@ -271,6 +300,12 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
               if (full != null) {
                 internalMasjids.add(full);
                 fuzzyMatchedIds.add(id);
+              } else {
+                final single = await getMasjidById(id);
+                if (single != null && single.isVerified) {
+                  internalMasjids.add(single);
+                  fuzzyMatchedIds.add(id);
+                }
               }
             }
           }
@@ -278,13 +313,19 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       }
     }
 
-    final extRows = await _client
-        .from('masjid_external_places')
-        .select('google_place_id, masjid_id');
-    final extMap = <String, String>{
-      for (final r in extRows)
-        r['google_place_id'] as String: r['masjid_id'] as String,
-    };
+    final verifiedIds = [for (final m in internalMasjids) m.masjidId];
+    final extMap = <String, String>{};
+    if (verifiedIds.isNotEmpty) {
+      try {
+        final extRows = await _client
+            .from('masjid_external_places')
+            .select('google_place_id, masjid_id')
+            .inFilter('masjid_id', verifiedIds);
+        for (final r in extRows) {
+          extMap[r['google_place_id'] as String] = r['masjid_id'] as String;
+        }
+      } catch (_) {}
+    }
 
     var externalPlaces = simulatePlacesUnavailable
         ? const <ExternalPlace>[]
@@ -499,7 +540,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     String queryLower,
   ) async {
     final tileKey =
-        '${(lat * 40).round()}_${(lng * 40).round()}'; // ~2.5km tile cache
+        '${(lat * 20).round()}_${(lng * 20).round()}'; // ~5km shared grid tile
     final cached = _osmTileCache[tileKey];
     List<ExternalPlace> places = const [];
     if (cached != null &&
@@ -507,6 +548,37 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         cached.places.isNotEmpty) {
       places = cached.places;
     } else {
+      // Check Supabase shared 7-day OSM cache first so 20K concurrent users share 1 tile
+      try {
+        final dbTile = await _client
+            .from('osm_tile_cache')
+            .select('places, updated_at')
+            .eq('tile_key', tileKey)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 3));
+        if (dbTile != null) {
+          final updated = DateTime.tryParse((dbTile['updated_at'] ?? '').toString());
+          if (updated != null && DateTime.now().difference(updated).inDays < 7) {
+            final rawList = (dbTile['places'] as List?) ?? const [];
+            if (rawList.isNotEmpty) {
+              places = [
+                for (final item in rawList)
+                  ExternalPlace(
+                    googlePlaceId: (item['id'] ?? '').toString(),
+                    name: (item['name'] ?? 'Masjid').toString(),
+                    address: (item['address'] ?? 'Map Location').toString(),
+                    latitude: (item['lat'] as num).toDouble(),
+                    longitude: (item['lng'] as num).toDouble(),
+                  ),
+              ];
+              _osmTileCache[tileKey] = (fetchedAt: DateTime.now(), places: places);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (places.isEmpty) {
       final fetched = <String, ExternalPlace>{};
 
       // A. Google Places API (New) Nearby Search + Legacy fallback when key is configured
@@ -718,6 +790,24 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       places = fetched.values.toList();
       if (places.isNotEmpty) {
         _osmTileCache[tileKey] = (fetchedAt: DateTime.now(), places: places);
+        try {
+          await _client.rpc(
+            'upsert_osm_tile_cache',
+            params: {
+              'p_tile_key': tileKey,
+              'p_places': [
+                for (final p in places.take(120))
+                  {
+                    'id': p.googlePlaceId,
+                    'name': p.name,
+                    'address': p.address,
+                    'lat': p.latitude,
+                    'lng': p.longitude,
+                  },
+              ],
+            },
+          );
+        } catch (_) {}
       }
     }
 
@@ -912,6 +1002,27 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
 
   @override
   Future<List<Masjid>> getFollowedMasjids(String uid) async {
+    try {
+      final rpcRows = await _client.rpc(
+        'get_followed_masjids_batch',
+        params: {'p_uid': uid},
+      );
+      if (rpcRows is List) {
+        final result = <Masjid>[];
+        for (final raw in rpcRows) {
+          final row = Map<String, dynamic>.from(raw as Map);
+          final mMap = row['masjid'] as Map?;
+          if (mMap == null) continue;
+          final combined = Map<String, dynamic>.from(mMap);
+          if (row['timings'] != null) {
+            combined['prayer_timings'] = row['timings'];
+          }
+          result.add(_masjidFromRow(combined));
+        }
+        return result;
+      }
+    } catch (_) {}
+
     final rows = await _client
         .from('user_followed_masjids')
         .select('masjid_id')
@@ -1191,7 +1302,8 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         .from('organizations')
         .select()
         .eq('verification_status', 'verified')
-        .order('follower_count', ascending: false);
+        .order('follower_count', ascending: false)
+        .limit(40);
     return rows.map(_orgFromRow).toList();
   }
 
@@ -1553,7 +1665,8 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       () => _client
           .from('hadith_books')
           .select()
-          .order('created_at', ascending: false),
+          .order('created_at', ascending: false)
+          .limit(30),
     );
     return [for (final r in rows) HadithBook.fromMap(r)];
   }
@@ -1664,6 +1777,84 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       throw StateError('Only Super Administrators can delete alert assets.');
     }
     await _client.from('alert_assets').delete().eq('asset_id', assetId);
+  }
+
+  @override
+  Future<List<SkillCategory>> getSkillCategories() async {
+    final rows = await _withTlsRetry(
+      () => _client
+          .from('skills_categories')
+          .select()
+          .order('sort_order', ascending: true),
+    );
+    return [for (final r in rows) SkillCategory.fromMap(r)];
+  }
+
+  @override
+  Future<SkillCategory> upsertSkillCategory(SkillCategory category) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can manage skill categories.');
+    }
+    final res = await _client
+        .from('skills_categories')
+        .upsert({
+          ...category.toMap(),
+          'created_by_uid': user!.uid,
+        }, onConflict: 'category_id')
+        .select()
+        .single();
+    return SkillCategory.fromMap(res);
+  }
+
+  @override
+  Future<void> deleteSkillCategory(String categoryId) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete skill categories.');
+    }
+    await _client
+        .from('skills_categories')
+        .delete()
+        .eq('category_id', categoryId);
+  }
+
+  @override
+  Future<List<SkillVideo>> getSkillVideos(String categoryId) async {
+    final rows = await _withTlsRetry(
+      () => _client
+          .from('skills_videos')
+          .select()
+          .eq('category_id', categoryId)
+          .order('created_at', ascending: false),
+    );
+    return [for (final r in rows) SkillVideo.fromMap(r)];
+  }
+
+  @override
+  Future<SkillVideo> upsertSkillVideo(SkillVideo video) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can add skill links.');
+    }
+    final res = await _client
+        .from('skills_videos')
+        .upsert({
+          ...video.toMap(),
+          'created_by_uid': user!.uid,
+        }, onConflict: 'video_id')
+        .select()
+        .single();
+    return SkillVideo.fromMap(res);
+  }
+
+  @override
+  Future<void> deleteSkillVideo(String videoId) async {
+    final user = await getCurrentUser();
+    if (user?.role != UserRole.superAdmin) {
+      throw StateError('Only Super Administrators can delete skill links.');
+    }
+    await _client.from('skills_videos').delete().eq('video_id', videoId);
   }
 
   AppUser _userFromRow(Map<String, dynamic> r) => AppUser.fromMap({
