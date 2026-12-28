@@ -905,6 +905,28 @@ void main() {
         superAdminRepo.switchActiveUserForTesting('u_super_admin');
         await superAdminRepo.deleteAnnouncement(post.announcementId);
 
+        final p2 = await superAdminRepo.publishAnnouncement(
+          sourceType: 'masjid',
+          sourceId: 'm_lal_1',
+          category: 'community',
+          title: '',
+          description: 'Page item A',
+        );
+        final p3 = await superAdminRepo.publishAnnouncement(
+          sourceType: 'masjid',
+          sourceId: 'm_lal_1',
+          category: 'community',
+          title: '',
+          description: 'Page item B',
+        );
+        final page1 = await superAdminRepo.getAnnouncementsFeed(limit: 1, offset: 0);
+        final page2 = await superAdminRepo.getAnnouncementsFeed(limit: 1, offset: 1);
+        expect(page1.length, 1);
+        expect(page2.length, 1);
+        expect(page1.first.announcementId, isNot(page2.first.announcementId));
+        await superAdminRepo.deleteAnnouncement(p2.announcementId);
+        await superAdminRepo.deleteAnnouncement(p3.announcementId);
+
         await tester.pumpWidget(
           ProviderScope(
             key: UniqueKey(),

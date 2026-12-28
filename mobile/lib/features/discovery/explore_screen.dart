@@ -257,7 +257,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                   onChanged: (_) {
                     _debounce?.cancel();
                     _debounce =
-                        Timer(const Duration(milliseconds: 280), _runSearch);
+                        Timer(const Duration(milliseconds: 450), _runSearch);
                   },
                   decoration: InputDecoration(
                     hintText: 'Search masjid name or city / locality...',

@@ -442,6 +442,8 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     required double latitude,
     required double longitude,
     bool simulatePlacesUnavailable = false,
+    int limit = 60,
+    int offset = 0,
   }) async {
     final qLower = query.trim().toLowerCase();
     bool matchesQuery(String text) {
@@ -816,12 +818,18 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   Future<List<Announcement>> getAnnouncementsFeed({
     String? sourceType,
     String? sourceId,
+    int limit = 40,
+    int offset = 0,
   }) async {
-    return _announcements.where((a) {
-      if (sourceType != null && a.sourceType != sourceType) return false;
-      if (sourceId != null && a.sourceId != sourceId) return false;
-      return true;
-    }).toList();
+    return _announcements
+        .where((a) {
+          if (sourceType != null && a.sourceType != sourceType) return false;
+          if (sourceId != null && a.sourceId != sourceId) return false;
+          return true;
+        })
+        .skip(offset)
+        .take(limit)
+        .toList();
   }
 
   @override
@@ -897,8 +905,15 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
-  Future<List<Organization>> getOrganizations() async =>
-      _orgs.values.where((o) => o.isVerified).toList();
+  Future<List<Organization>> getOrganizations({
+    int limit = 40,
+    int offset = 0,
+  }) async =>
+      _orgs.values
+          .where((o) => o.isVerified)
+          .skip(offset)
+          .take(limit)
+          .toList();
 
   @override
   Future<List<Organization>> getManagedOrganizations(String uid) async {
@@ -1165,8 +1180,11 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
-  Future<List<HadithBook>> getHadithBooks() async =>
-      List.unmodifiable(_hadithBooks);
+  Future<List<HadithBook>> getHadithBooks({
+    int limit = 30,
+    int offset = 0,
+  }) async =>
+      _hadithBooks.skip(offset).take(limit).toList();
 
   @override
   Future<HadithBook> upsertHadithBook(HadithBook book) async {

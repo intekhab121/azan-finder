@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -23,7 +24,7 @@ import '../tools/names_of_allah_screen.dart';
 import '../tools/qibla_screen.dart';
 import '../tools/tasbih_screen.dart';
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   final VoidCallback? onOpenAcademic;
   final VoidCallback onOpenCommunity;
   final VoidCallback onOpenProfile;
@@ -36,6 +37,28 @@ class HomeScreen extends ConsumerWidget {
     required this.onOpenProfile,
     required this.onOpenSettings,
   });
+
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  Timer? _clockTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Lightweight local 30-second tick so countdown & horizon arc advance with zero backend load.
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
+  }
 
   static const PrayerTimings _fallbackTimings = PrayerTimings(
     masjidId: 'default_ref',
@@ -125,7 +148,7 @@ class HomeScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final session = ref.watch(appSessionProvider);
     final activeMasjid = session.activeMasjid;
     final activeSettings = session.activePrayerSettings;
@@ -282,13 +305,13 @@ class HomeScreen extends ConsumerWidget {
                       const Spacer(),
                       IconButton(
                         tooltip: 'Settings',
-                        onPressed: onOpenSettings,
+                        onPressed: widget.onOpenSettings,
                         icon: const Icon(Icons.settings_outlined,
                             color: Color(0xFFF3D48B)),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 22),
                   Text(
                     'Assalamu Alaikum',
                     style: GoogleFonts.playfairDisplay(
@@ -734,8 +757,8 @@ class HomeScreen extends ConsumerWidget {
                 InkWell(
                   borderRadius: BorderRadius.circular(20),
                   onTap: () {
-                    if (onOpenAcademic != null) {
-                      onOpenAcademic!();
+                    if (widget.onOpenAcademic != null) {
+                      widget.onOpenAcademic!();
                     } else {
                       Navigator.push(
                         context,

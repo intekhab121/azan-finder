@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/utils/time_utils.dart';
@@ -155,10 +154,10 @@ class _AndalusianArchPainter extends CustomPainter {
       );
     }
 
-    // Center Andalusian scalloped arch framing the glowing windows
+    // Center Andalusian scalloped arch framing the glowing windows above the greeting text
     final cx = size.width * 0.5;
-    final archTop = 26.0;
-    final archGlowAlpha = 0.32 + glowProgress * 0.22;
+    const archTop = 10.0;
+    final archGlowAlpha = 0.24 + glowProgress * 0.16;
 
     // Soft radial backlight behind the three windows
     final radialGlow = Paint()
@@ -168,45 +167,45 @@ class _AndalusianArchPainter extends CustomPainter {
           const Color(0xFF083927).withValues(alpha: 0.0),
         ],
       ).createShader(
-        Rect.fromCircle(center: Offset(cx, archTop + 62), radius: 110),
+        Rect.fromCircle(center: Offset(cx, archTop + 44), radius: 92),
       );
-    canvas.drawCircle(Offset(cx, archTop + 62), 110, radialGlow);
+    canvas.drawCircle(Offset(cx, archTop + 44), 92, radialGlow);
 
     // Outer scalloped Moorish arch silhouette
     final outerArch = Path()
-      ..moveTo(0, 120)
-      ..quadraticBezierTo(size.width * 0.12, 42, cx - 88, 42)
-      ..quadraticBezierTo(cx, archTop - 10, cx + 88, 42)
-      ..quadraticBezierTo(size.width * 0.88, 42, size.width, 120);
+      ..moveTo(0, 102)
+      ..quadraticBezierTo(size.width * 0.12, 30, cx - 86, 30)
+      ..quadraticBezierTo(cx, archTop - 6, cx + 86, 30)
+      ..quadraticBezierTo(size.width * 0.88, 30, size.width, 102);
     canvas.drawPath(
       outerArch,
       Paint()
-        ..color = const Color(0xFFDDAE52).withValues(alpha: 0.65)
+        ..color = const Color(0xFFDDAE52).withValues(alpha: 0.58)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
+        ..strokeWidth = 1.5,
     );
 
-    // Draw 3 glowing arched stained-glass windows (center taller, 2 side arches)
+    // Draw 3 glowing arched stained-glass windows positioned cleanly above Assalamu Alaikum
     _drawStainedWindow(
       canvas,
-      Offset(cx, archTop + 56),
-      44,
-      64,
+      Offset(cx, archTop + 34),
+      38,
+      46,
       glowProgress,
       isCenter: true,
     );
     _drawStainedWindow(
       canvas,
-      Offset(cx - 72, archTop + 62),
-      26,
-      40,
+      Offset(cx - 66, archTop + 40),
+      22,
+      30,
       glowProgress,
     );
     _drawStainedWindow(
       canvas,
-      Offset(cx + 72, archTop + 62),
-      26,
-      40,
+      Offset(cx + 66, archTop + 40),
+      22,
+      30,
       glowProgress,
     );
 
@@ -394,7 +393,7 @@ class _PrayerHorizonClockCardState extends State<PrayerHorizonClockCard>
         child: Column(
           children: [
             SizedBox(
-              height: 124,
+              height: 132,
               width: double.infinity,
               child: AnimatedBuilder(
                 animation: _pulseCtrl,
@@ -407,25 +406,27 @@ class _PrayerHorizonClockCardState extends State<PrayerHorizonClockCard>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      const SizedBox(height: 6),
-                      Text(
-                        widget.nextPrayer.prayerName,
-                        style: GoogleFonts.playfairDisplay(
-                          color: const Color(0xFFFCF8EC),
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                      const SizedBox(height: 52),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              const Color(0xFFE8B454).withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${widget.nextPrayer.prayerName} in ${TimeUtils.formatCountdown(widget.nextPrayer.timeRemaining)}',
+                          style: const TextStyle(
+                            color: Color(0xFFF3C86A),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      Text(
-                        '${widget.nextPrayer.prayerName} in ${TimeUtils.formatCountdown(widget.nextPrayer.timeRemaining)}',
-                        style: const TextStyle(
-                          color: Color(0xFFE8B454),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 4),
                       Text(
                         TimeUtils.formatTime(
                           widget.nextPrayer.jamaat24h,
@@ -438,7 +439,7 @@ class _PrayerHorizonClockCardState extends State<PrayerHorizonClockCard>
                           letterSpacing: -0.6,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 6),
                     ],
                   ),
                 ),
@@ -551,7 +552,7 @@ class _HorizonArcClockPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final p0 = Offset(22, size.height - 20);
-    final p1 = Offset(size.width * 0.5, -18);
+    final p1 = Offset(size.width * 0.5, -14);
     final p2 = Offset(size.width - 22, size.height - 20);
 
     // Full muted horizon path
@@ -584,42 +585,46 @@ class _HorizonArcClockPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // Draw the 5 prayer stops: Fajr, Dhuhr, Asr, Maghrib, Isha
+    // Draw all 5 prayer stops cleanly along the arc (never colliding with center countdown)
     const stops = [
-      (t: 0.0, label: 'Fajr', dyOffset: 14.0),
-      (t: 0.25, label: 'Dhuhr', dyOffset: -18.0),
-      (t: 0.50, label: 'Asr', dyOffset: -18.0),
-      (t: 0.75, label: 'Maghrib', dyOffset: -18.0),
-      (t: 1.0, label: 'Isha', dyOffset: 14.0),
+      (t: 0.0, key: 'fajr', label: 'Fajr', dyOffset: 14.0),
+      (t: 0.25, key: 'dhuhr', label: 'Dhuhr', dyOffset: -16.0),
+      (t: 0.50, key: 'asr', label: 'Asr', dyOffset: -16.0),
+      (t: 0.75, key: 'maghrib', label: 'Maghrib', dyOffset: -16.0),
+      (t: 1.0, key: 'isha', label: 'Isha', dyOffset: 14.0),
     ];
 
     for (final s in stops) {
       final pt = _pointOnQuad(p0, p1, p2, s.t);
       final reached = progress >= s.t;
+      final isUpcoming = s.key == activePrayerKey ||
+          (s.key == 'dhuhr' && activePrayerKey == 'jumuah');
       canvas.drawCircle(
         pt,
-        3.5,
+        isUpcoming ? 4.4 : 3.4,
         Paint()
-          ..color = reached
-              ? const Color(0xFFE8A83E)
-              : Colors.white.withValues(alpha: 0.3),
+          ..color = isUpcoming
+              ? const Color(0xFFF7D47A)
+              : reached
+                  ? const Color(0xFFE8A83E)
+                  : Colors.white.withValues(alpha: 0.3),
       );
-      if (!(s.t == 0.5 && activePrayerKey == 'asr')) {
-        final tp = TextPainter(
-          text: TextSpan(
-            text: s.label,
-            style: TextStyle(
-              color: reached
-                  ? const Color(0xFFE7EFEA)
-                  : Colors.white.withValues(alpha: 0.45),
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-            ),
+      final tp = TextPainter(
+        text: TextSpan(
+          text: s.label,
+          style: TextStyle(
+            color: isUpcoming
+                ? const Color(0xFFF7DF97)
+                : reached
+                    ? const Color(0xFFE7EFEA)
+                    : Colors.white.withValues(alpha: 0.48),
+            fontSize: isUpcoming ? 11 : 10,
+            fontWeight: isUpcoming ? FontWeight.w800 : FontWeight.w600,
           ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(canvas, Offset(pt.dx - tp.width / 2, pt.dy + s.dyOffset - 5));
-      }
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(pt.dx - tp.width / 2, pt.dy + s.dyOffset - 5));
     }
 
     // Glowing live solar dot along the horizon arc

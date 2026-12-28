@@ -52,6 +52,8 @@ abstract class SmartMasjidRepository {
     required double latitude,
     required double longitude,
     bool simulatePlacesUnavailable = false,
+    int limit = 60,
+    int offset = 0,
   });
   Future<GeoPlaceMatch?> geocodePlaceQuery(String query);
   Future<List<GeoPlaceMatch>> autocompletePlaces(
@@ -114,6 +116,8 @@ abstract class SmartMasjidRepository {
   Future<List<Announcement>> getAnnouncementsFeed({
     String? sourceType,
     String? sourceId,
+    int limit = 40,
+    int offset = 0,
   });
   Future<Announcement> publishAnnouncement({
     required String sourceType,
@@ -127,7 +131,10 @@ abstract class SmartMasjidRepository {
   Future<void> deleteAnnouncement(String announcementId);
 
   // Organizations & Foundations
-  Future<List<Organization>> getOrganizations();
+  Future<List<Organization>> getOrganizations({
+    int limit = 40,
+    int offset = 0,
+  });
   Future<List<Organization>> getManagedOrganizations(String uid);
   Future<Organization> registerOrganization({
     required String name,
@@ -175,7 +182,10 @@ abstract class SmartMasjidRepository {
   Future<void> deleteHadith(String hadithId);
 
   // Hadith & Islamic Books (PDF + Cover)
-  Future<List<HadithBook>> getHadithBooks();
+  Future<List<HadithBook>> getHadithBooks({
+    int limit = 30,
+    int offset = 0,
+  });
   Future<HadithBook> upsertHadithBook(HadithBook book);
   Future<void> deleteHadithBook(String bookId);
 

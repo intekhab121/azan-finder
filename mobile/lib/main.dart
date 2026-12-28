@@ -103,7 +103,13 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       },
       child: Scaffold(
         backgroundColor: AppColors.canvas,
-        body: IndexedStack(index: _tabIndex, children: screens),
+        body: IndexedStack(
+          index: _tabIndex,
+          children: [
+            for (var i = 0; i < screens.length; i++)
+              TickerMode(enabled: _tabIndex == i, child: screens[i]),
+          ],
+        ),
         bottomNavigationBar: _FloatingAndalusianNavBar(
           selectedIndex: _tabIndex,
           onSelect: (i) => setState(() => _tabIndex = i),

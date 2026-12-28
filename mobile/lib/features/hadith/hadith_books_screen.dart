@@ -134,6 +134,7 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
   Future<void> _openUploadBookDialog() async {
     final titleCtrl = TextEditingController();
     final descCtrl = TextEditingController();
+    final externalUrlCtrl = TextEditingController();
     var category = _partition == 0 ? 'hadith_book' : 'book';
     Uint8List? coverBytes;
     File? pdfFile;
@@ -265,17 +266,28 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: externalUrlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Or External PDF CDN / R2 URL (optional)',
+                    hintText: 'https://cdn.example.com/sahih-bukhari.pdf',
+                  ),
+                ),
                 const SizedBox(height: 16),
                 FilledButton(
                   onPressed: uploading
                       ? null
                       : () async {
+                          final extUrl = externalUrlCtrl.text.trim();
+                          final hasValidExtUrl = extUrl.startsWith('https://');
                           if (titleCtrl.text.trim().isEmpty ||
-                              pdfFile == null) {
+                              (pdfFile == null && !hasValidExtUrl)) {
                             ScaffoldMessenger.of(ctx).showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                    'Please enter book title and select a PDF file.'),
+                                    'Enter title and select a PDF or paste an https:// CDN PDF URL.'),
                               ),
                             );
                             return;
@@ -293,13 +305,18 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                                 bytes: coverBytes!,
                               );
                             }
-                            final pdfBytes = await pdfFile!.readAsBytes();
-                            final pdfUrl = await repo.uploadMediaBytes(
-                              bucket: 'hadith-books',
-                              path: '$bookId.pdf',
-                              bytes: pdfBytes,
-                              contentType: 'application/pdf',
-                            );
+                            late final String pdfUrl;
+                            if (hasValidExtUrl) {
+                              pdfUrl = extUrl;
+                            } else {
+                              final pdfBytes = await pdfFile!.readAsBytes();
+                              pdfUrl = await repo.uploadMediaBytes(
+                                bucket: 'hadith-books',
+                                path: '$bookId.pdf',
+                                bytes: pdfBytes,
+                                contentType: 'application/pdf',
+                              );
+                            }
                             await repo.upsertHadithBook(
                               HadithBook(
                                 bookId: bookId,
