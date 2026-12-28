@@ -32,9 +32,11 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
-        val dndNone = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-            nm?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
-        if (soundMode == "silent" || ringerMode == AudioManager.RINGER_MODE_SILENT || dndNone) {
+        val dndSilenced = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null && (
+            nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE ||
+                nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY
+            )
+        if (soundMode == "silent" || ringerMode == AudioManager.RINGER_MODE_SILENT || dndSilenced) {
             return
         }
 

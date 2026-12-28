@@ -100,8 +100,10 @@ class PrayerAlarmForegroundService : Service() {
         }
         val isPhoneSilentOrDnd =
             ringerMode == AudioManager.RINGER_MODE_SILENT ||
-            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                interruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE)
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && (
+                interruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE ||
+                    interruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                ))
 
         // If device ringer is in Vibrate mode, suppress sound and allow vibrate only
         val effectiveSoundMode = if (ringerMode == AudioManager.RINGER_MODE_VIBRATE) {
