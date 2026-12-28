@@ -22,12 +22,14 @@ import '../tools/qibla_screen.dart';
 import '../tools/tasbih_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
+  final VoidCallback? onOpenAcademic;
   final VoidCallback onOpenCommunity;
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenSettings;
 
   const HomeScreen({
     super.key,
+    this.onOpenAcademic,
     required this.onOpenCommunity,
     required this.onOpenProfile,
     required this.onOpenSettings,
@@ -728,6 +730,29 @@ class HomeScreen extends ConsumerWidget {
                   ),
                   itemBuilder: (_, idx) {
                     final item = gridItems[idx];
+                    final isEmeraldHero = idx == 0;
+                    final isGoldHero = idx == 2;
+                    final tileBg = isEmeraldHero
+                        ? AppColors.primarySage
+                        : isGoldHero
+                            ? AppColors.accentGold
+                            : AppColors.surface;
+                    final titleColor = isEmeraldHero
+                        ? Colors.white
+                        : isGoldHero
+                            ? AppColors.primaryDeep
+                            : AppColors.textPrimary;
+                    final iconBoxBg = isEmeraldHero
+                        ? Colors.white.withValues(alpha: 0.16)
+                        : isGoldHero
+                            ? Colors.white.withValues(alpha: 0.25)
+                            : AppColors.softMintTint;
+                    final iconColor = isEmeraldHero
+                        ? const Color(0xFFF7E0A3)
+                        : isGoldHero
+                            ? AppColors.primaryDeep
+                            : AppColors.primarySage;
+
                     return InkWell(
                       borderRadius: BorderRadius.circular(18),
                       onTap: item.onTap,
@@ -737,9 +762,22 @@ class HomeScreen extends ConsumerWidget {
                           vertical: 12,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.surface,
+                          color: tileBg,
                           borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: AppColors.softBorder),
+                          border: isEmeraldHero || isGoldHero
+                              ? null
+                              : Border.all(
+                                  color: AppColors.softBorder
+                                      .withValues(alpha: 0.85),
+                                ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primaryDeep
+                                  .withValues(alpha: 0.08),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -748,7 +786,7 @@ class HomeScreen extends ConsumerWidget {
                               width: 44,
                               height: 44,
                               decoration: BoxDecoration(
-                                color: AppColors.softMintTint,
+                                color: iconBoxBg,
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: item.label == 'Tasbih'
@@ -757,7 +795,7 @@ class HomeScreen extends ConsumerWidget {
                                     )
                                   : Icon(
                                       item.icon,
-                                      color: AppColors.primarySage,
+                                      color: iconColor,
                                       size: 24,
                                     ),
                             ),
@@ -766,10 +804,10 @@ class HomeScreen extends ConsumerWidget {
                               item.label,
                               maxLines: 2,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
+                                color: titleColor,
                               ),
                             ),
                           ],
@@ -780,13 +818,21 @@ class HomeScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
 
-                // Skills & Career Learning Banner matching the Ilmora UI layout
+                // Academic & Skills Learning Banner matching the Ilmora UI layout
                 InkWell(
                   borderRadius: BorderRadius.circular(20),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const SkillsScreen()),
-                  ),
+                  onTap: () {
+                    if (onOpenAcademic != null) {
+                      onOpenAcademic!();
+                    } else {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const SkillsScreen(),
+                        ),
+                      );
+                    }
+                  },
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(

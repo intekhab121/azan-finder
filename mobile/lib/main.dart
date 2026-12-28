@@ -9,9 +9,9 @@ import 'core/config/supabase_config.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/community/community_screen.dart';
 import 'features/home/home_screen.dart';
-import 'features/onboarding/guide_video_screen.dart';
 import 'features/permissions/permissions_setup_screen.dart';
 import 'features/profile/profile_screen.dart';
+import 'features/skills/skills_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,8 +34,6 @@ class SmartMasjidNetworkApp extends ConsumerWidget {
     final session = ref.watch(appSessionProvider);
     final hasEntered = session.user != null ||
         (session.isGuestBrowsing && session.hasLoggedInOnce);
-    final needsGuideVideo =
-        session.user != null && !session.guideVideoSeen;
     final needsPermissions =
         session.user != null && !session.permissionsPrompted;
 
@@ -46,8 +44,6 @@ class SmartMasjidNetworkApp extends ConsumerWidget {
       );
     } else if (!hasEntered) {
       homeWidget = const AuthScreen();
-    } else if (needsGuideVideo) {
-      homeWidget = const GuideVideoScreen();
     } else if (needsPermissions) {
       homeWidget = const PermissionsSetupScreen();
     } else {
@@ -88,10 +84,12 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final l10n = AppLocalizations.of(context);
     final screens = [
       HomeScreen(
-        onOpenCommunity: () => setState(() => _tabIndex = 1),
-        onOpenProfile: () => setState(() => _tabIndex = 2),
-        onOpenSettings: () => setState(() => _tabIndex = 2),
+        onOpenAcademic: () => setState(() => _tabIndex = 1),
+        onOpenCommunity: () => setState(() => _tabIndex = 2),
+        onOpenProfile: () => setState(() => _tabIndex = 3),
+        onOpenSettings: () => setState(() => _tabIndex = 3),
       ),
+      const SkillsScreen(embeddedInTab: true),
       const CommunityScreen(),
       const ProfileScreen(),
     ];
@@ -113,6 +111,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               icon: const Icon(Icons.home_outlined),
               selectedIcon: const Icon(Icons.home_rounded),
               label: l10n.t('navHome'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.school_outlined),
+              selectedIcon: const Icon(Icons.school_rounded),
+              label: l10n.t('navAcademic'),
             ),
             NavigationDestination(
               icon: const Icon(Icons.groups_outlined),

@@ -147,14 +147,15 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.mosque_rounded, color: Colors.white),
+                      const Icon(Icons.groups_rounded,
+                          color: Color(0xFFF5D587)),
                       const SizedBox(width: 10),
                       const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Azan Finder',
+                              'Ummah',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 19,
@@ -162,9 +163,9 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                               ),
                             ),
                             Text(
-                              'Community & Foundations',
+                              'Together for a Better Ummah',
                               style: TextStyle(
-                                color: Colors.white70,
+                                color: Color(0xFFDCEADF),
                                 fontSize: 12,
                               ),
                             ),
@@ -191,12 +192,56 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                       hintText: 'Search posts, masjids or foundations...',
                       prefixIcon: Icon(Icons.search_rounded),
                       filled: true,
-                      fillColor: Colors.white,
+                      fillColor: AppColors.surface,
                       contentPadding: EdgeInsets.symmetric(vertical: 10),
                     ),
                   ),
                 ],
               ),
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF073122), Color(0xFF156042)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: const Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'A United Ummah',
+                        style: TextStyle(
+                          color: Color(0xFFFCF7E8),
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'A Stronger Ummah',
+                        style: TextStyle(
+                          color: Color(0xFFF3D48B),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.mosque_rounded,
+                  color: Color(0xFFF3D48B),
+                  size: 32,
+                ),
+              ],
             ),
           ),
           Padding(

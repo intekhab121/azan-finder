@@ -7,10 +7,8 @@ import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/utils/error_formatter.dart';
 import '../../core/widgets/mosque_artwork.dart';
-import '../../core/widgets/status_badges.dart';
 import '../masjid/create_masjid_screen.dart';
 import '../masjid/mosque_admin_dashboard.dart';
-import '../onboarding/guide_video_screen.dart';
 import '../organizations/organization_admin_dashboard.dart';
 import '../super_admin/alert_assets_screen.dart';
 import '../super_admin/super_admin_dashboard.dart';
@@ -147,58 +145,30 @@ class ProfileScreen extends ConsumerWidget {
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
-          MosqueSkylineHeader(
-            height: 215,
+          EmeraldMosqueHeader(
+            minHeight: 225,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      CircleAvatar(
-                        radius: 34,
-                        backgroundColor: AppColors.softContainer,
-                        backgroundImage: hasAvatar
-                            ? NetworkImage(user.avatarUrl!)
-                            : null,
-                        child: hasAvatar
-                            ? null
-                            : const Icon(
-                                Icons.person,
-                                size: 36,
-                                color: AppColors.primarySage,
-                              ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              user?.displayName ?? 'Guest Visitor',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleLarge
-                                  ?.copyWith(fontSize: 20),
-                            ),
-                            if (user?.email != null)
-                              Text(
-                                user!.email!,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            const SizedBox(height: 6),
-                            VerificationDotBadge(
-                              isVerified: user != null,
-                              customLabel: _roleBadgeLabel(user),
-                            ),
-                          ],
+                      const Text(
+                        'My Profile',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
+                      const Spacer(),
                       if (user == null)
                         FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.accentGold,
+                            foregroundColor: AppColors.primaryDeep,
+                          ),
                           onPressed: () => ref
                               .read(appSessionProvider.notifier)
                               .exitGuestMode(),
@@ -209,19 +179,99 @@ class ProfileScreen extends ConsumerWidget {
                           tooltip: 'Edit Profile',
                           icon: const Icon(
                             Icons.edit_outlined,
-                            color: AppColors.primarySage,
+                            color: Color(0xFFF5D587),
                           ),
                           onPressed: () =>
                               _showEditProfileDialog(context, ref, user),
                         ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0xFFF5D587),
+                            width: 1.8,
+                          ),
+                        ),
+                        child: CircleAvatar(
+                          radius: 32,
+                          backgroundColor: const Color(0xFF145C40),
+                          backgroundImage: hasAvatar
+                              ? NetworkImage(user.avatarUrl!)
+                              : null,
+                          child: hasAvatar
+                              ? null
+                              : const Icon(
+                                  Icons.person,
+                                  size: 34,
+                                  color: Color(0xFFF7E0A3),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user?.displayName ?? 'Guest Visitor',
+                              style: const TextStyle(
+                                color: Color(0xFFFCF9F0),
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            if (user?.email != null)
+                              Text(
+                                user!.email!,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: Color(0xFFD5E5DA),
+                                ),
+                              ),
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF5D587)
+                                    .withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: const Color(0xFFF5D587)
+                                      .withValues(alpha: 0.55),
+                                ),
+                              ),
+                              child: Text(
+                                _roleBadgeLabel(user),
+                                style: const TextStyle(
+                                  color: Color(0xFFF7E0A3),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 16),
                   Container(
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     decoration: BoxDecoration(
-                      color: AppColors.primarySage,
+                      color: Colors.white.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: const Color(0xFFF5D587).withValues(alpha: 0.25),
+                      ),
                     ),
                     child: Row(
                       children: [
@@ -238,9 +288,9 @@ class ProfileScreen extends ConsumerWidget {
                         ),
                         _divider(),
                         const _StatCell(
-                          icon: Icons.favorite_outline,
+                          icon: Icons.groups_outlined,
                           value: 'Live',
-                          label: 'Community',
+                          label: 'Ummah',
                         ),
                       ],
                     ),
@@ -486,50 +536,24 @@ class ProfileScreen extends ConsumerWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
-                Card(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(
-                          Icons.ondemand_video_rounded,
-                          color: AppColors.primarySage,
-                        ),
-                        title: const Text(
-                          'Watch App Guide Video',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: const Text(
-                          'Learn how to use masjids, timings & prayer alerts',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                const GuideVideoScreen(isReplay: true),
-                          ),
-                        ),
+                const Card(
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.mosque_outlined,
+                      color: AppColors.primarySage,
+                    ),
+                    title: Text(
+                      'Smart Masjid Network',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text('Find • Follow • Stay Connected'),
+                    trailing: Text(
+                      'v1.0.0',
+                      style: TextStyle(
+                        color: AppColors.primarySage,
+                        fontWeight: FontWeight.w600,
                       ),
-                      const Divider(height: 1),
-                      const ListTile(
-                        leading: Icon(
-                          Icons.mosque_outlined,
-                          color: AppColors.primarySage,
-                        ),
-                        title: Text(
-                          'Smart Masjid Network',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text('Find • Follow • Stay Connected'),
-                        trailing: Text(
-                          'v1.0.0',
-                          style: TextStyle(
-                            color: AppColors.primarySage,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
                 if (user != null) ...[

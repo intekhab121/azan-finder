@@ -36,8 +36,8 @@ class MosqueSkylineHeader extends StatelessWidget {
   }
 }
 
-/// Deep emerald header with warm gold crescent & mosque dome silhouette matching
-/// the Ilmora / Azan Finder UI aesthetic.
+/// Deep jewel emerald header with glowing golden mosque skyline & crescent moon
+/// inspired by the vibrant Ilmora UI theme.
 class EmeraldMosqueHeader extends StatelessWidget {
   final Widget child;
   final double minHeight;
@@ -53,17 +53,24 @@ class EmeraldMosqueHeader extends StatelessWidget {
     return Container(
       width: double.infinity,
       constraints: BoxConstraints(minHeight: minHeight),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
           colors: [
-            Color(0xFF083927),
-            Color(0xFF0F5138),
-            Color(0xFF196C4C),
+            Color(0xFF062C1E),
+            Color(0xFF0D4A33),
+            Color(0xFF166847),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF062C1E).withValues(alpha: 0.22),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -71,7 +78,7 @@ class EmeraldMosqueHeader extends StatelessWidget {
           const Positioned.fill(
             child: CustomPaint(
               painter: _SkylineSilhouettePainter(
-                alpha: 0.16,
+                alpha: 0.22,
                 isDarkBg: true,
               ),
             ),
@@ -94,29 +101,50 @@ class _SkylineSilhouettePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final silhouetteColor =
+        isDarkBg ? const Color(0xFF041D14) : const Color(0xFF145C40);
     final paint = Paint()
-      ..color = (isDarkBg ? const Color(0xFFE6C87A) : const Color(0xFF145C40))
-          .withValues(alpha: alpha)
+      ..color = silhouetteColor.withValues(alpha: isDarkBg ? 0.55 : alpha)
       ..style = PaintingStyle.fill;
 
-    // Subtle warm crescent moon in the upper-right sky
+    // Luminous golden crescent moon & tiny twilight stars in sky
     final moonPaint = Paint()
-      ..color = (isDarkBg ? const Color(0xFFF3D78B) : const Color(0xFF145C40))
-          .withValues(alpha: isDarkBg ? 0.34 : 0.14)
+      ..color = (isDarkBg ? const Color(0xFFF7DF97) : const Color(0xFF145C40))
+          .withValues(alpha: isDarkBg ? 0.85 : 0.14)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(
-      Offset(size.width * 0.72, size.height * 0.24),
+      Offset(size.width * 0.72, size.height * 0.23),
       13,
       moonPaint,
     );
     final cut = Paint()
-      ..color = isDarkBg ? const Color(0xFF12573C) : const Color(0xFFECE9DD)
+      ..color = isDarkBg ? const Color(0xFF11583C) : const Color(0xFFECE9DD)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(
-      Offset(size.width * 0.72 + 5, size.height * 0.24 - 3),
+      Offset(size.width * 0.72 + 5, size.height * 0.23 - 3),
       11,
       cut,
     );
+
+    if (isDarkBg) {
+      final starPaint = Paint()
+        ..color = const Color(0xFFF9E6A7).withValues(alpha: 0.65);
+      canvas.drawCircle(
+        Offset(size.width * 0.62, size.height * 0.19),
+        1.6,
+        starPaint,
+      );
+      canvas.drawCircle(
+        Offset(size.width * 0.83, size.height * 0.16),
+        1.8,
+        starPaint,
+      );
+      canvas.drawCircle(
+        Offset(size.width * 0.55, size.height * 0.28),
+        1.3,
+        starPaint,
+      );
+    }
 
     final baseY = size.height;
     final path = Path()
@@ -129,7 +157,7 @@ class _SkylineSilhouettePainter extends CustomPainter {
       ..lineTo(size.width * 0.34, baseY - 22)
       ..quadraticBezierTo(
         size.width * 0.50,
-        baseY - 70,
+        baseY - 72,
         size.width * 0.66,
         baseY - 22,
       )
@@ -141,6 +169,29 @@ class _SkylineSilhouettePainter extends CustomPainter {
       ..lineTo(size.width, baseY)
       ..close();
     canvas.drawPath(path, paint);
+
+    // Warm glowing arched mosque windows like the Ilmora night banner
+    if (isDarkBg) {
+      final glowPaint = Paint()
+        ..color = const Color(0xFFF5C76B).withValues(alpha: 0.72)
+        ..style = PaintingStyle.fill;
+      for (final xFrac in [0.43, 0.50, 0.57, 0.75, 0.855, 0.135]) {
+        final cx = size.width * xFrac;
+        final isCenter = xFrac == 0.50;
+        final w = isCenter ? 10.0 : 5.5;
+        final h = isCenter ? 15.0 : 9.0;
+        final rect = RRect.fromRectAndCorners(
+          Rect.fromCenter(
+            center: Offset(cx, baseY - h * 0.65),
+            width: w,
+            height: h,
+          ),
+          topLeft: Radius.circular(w / 2),
+          topRight: Radius.circular(w / 2),
+        );
+        canvas.drawRRect(rect, glowPaint);
+      }
+    }
   }
 
   @override

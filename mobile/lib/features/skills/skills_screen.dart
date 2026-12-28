@@ -1,5 +1,7 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/providers/app_providers.dart';
@@ -7,6 +9,8 @@ import '../../app/theme/app_theme.dart';
 import '../../core/models/domain_models.dart';
 import '../../core/utils/error_formatter.dart';
 import '../../core/widgets/mosque_artwork.dart';
+import '../hadith/hadith_books_screen.dart';
+import '../quran/quran_hub_screen.dart';
 
 IconData _skillIconForKey(String key) => switch (key) {
       'python' => Icons.terminal_rounded,
@@ -33,7 +37,9 @@ Color _skillColorForKey(String key) => switch (key) {
     };
 
 class SkillsScreen extends ConsumerStatefulWidget {
-  const SkillsScreen({super.key});
+  final bool embeddedInTab;
+
+  const SkillsScreen({super.key, this.embeddedInTab = false});
 
   @override
   ConsumerState<SkillsScreen> createState() => _SkillsScreenState();
@@ -41,7 +47,7 @@ class SkillsScreen extends ConsumerStatefulWidget {
 
 class _SkillsScreenState extends ConsumerState<SkillsScreen> {
   final _searchCtrl = TextEditingController();
-  String _selectedPill = 'all'; // 'all' | 'coding' | 'design' | 'business'
+  String _selectedPill = 'skills'; // 'skills' | 'education' | 'coding' | 'design' | 'business'
   int _reloadSeed = 0;
 
   @override
@@ -53,7 +59,8 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
   Future<void> _showAddSkillDialog() async {
     final titleCtrl = TextEditingController();
     final subCtrl = TextEditingController();
-    var iconKey = 'python';
+    var categoryKey = 'python';
+    Uint8List? pickedIconBytes;
     var saving = false;
     String? errorMsg;
 
@@ -61,10 +68,11 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Add New Skill'),
+          title: const Text('Add More Skill'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
                   controller: titleCtrl,
@@ -83,19 +91,64 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
-                  initialValue: iconKey,
-                  decoration: const InputDecoration(labelText: 'Category Icon'),
+                  initialValue: categoryKey,
+                  decoration: const InputDecoration(labelText: 'Category'),
                   items: const [
-                    DropdownMenuItem(value: 'python', child: Text('Coding / Python')),
+                    DropdownMenuItem(value: 'python', child: Text('Coding & AI')),
                     DropdownMenuItem(value: 'web', child: Text('Web Development')),
-                    DropdownMenuItem(value: 'ai', child: Text('AI / Tech')),
-                    DropdownMenuItem(value: 'excel', child: Text('Data / Excel')),
-                    DropdownMenuItem(value: 'design', child: Text('Design & Editing')),
-                    DropdownMenuItem(value: 'comm', child: Text('Communication / Spoken')),
-                    DropdownMenuItem(value: 'business', child: Text('Business / Career')),
+                    DropdownMenuItem(value: 'excel', child: Text('Excel & Data')),
+                    DropdownMenuItem(value: 'design', child: Text('Design & Media')),
+                    DropdownMenuItem(value: 'comm', child: Text('Communication & English')),
+                    DropdownMenuItem(value: 'business', child: Text('Career & Business')),
                     DropdownMenuItem(value: 'deen', child: Text('Islamic Studies')),
+                    DropdownMenuItem(value: 'code', child: Text('General')),
                   ],
-                  onChanged: (v) => setLocal(() => iconKey = v ?? iconKey),
+                  onChanged: (v) => setLocal(() => categoryKey = v ?? categoryKey),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: AppColors.softMintTint,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.softBorder),
+                      ),
+                      child: pickedIconBytes != null
+                          ? Image.memory(pickedIconBytes!, fit: BoxFit.cover)
+                          : Icon(
+                              _skillIconForKey(categoryKey),
+                              color: _skillColorForKey(categoryKey),
+                              size: 26,
+                            ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final file = await ImagePicker().pickImage(
+                                  source: ImageSource.gallery,
+                                  maxWidth: 400,
+                                  imageQuality: 85,
+                                );
+                                if (file == null) return;
+                                final bytes = await file.readAsBytes();
+                                setLocal(() => pickedIconBytes = bytes);
+                              },
+                        icon: const Icon(Icons.photo_library_outlined, size: 18),
+                        label: Text(
+                          pickedIconBytes == null
+                              ? 'Upload Icon (Gallery)'
+                              : 'Change Icon',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (errorMsg != null) ...[
                   const SizedBox(height: 8),
@@ -129,17 +182,28 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                         errorMsg = null;
                       });
                       try {
+                        final repo = ref.read(repositoryProvider);
                         final id = 'skill_${const Uuid().v4().substring(0, 8)}';
-                        await ref.read(repositoryProvider).upsertSkillCategory(
-                              SkillCategory(
-                                categoryId: id,
-                                title: title,
-                                subtitle: subCtrl.text.trim(),
-                                iconKey: iconKey,
-                                sortOrder: DateTime.now().millisecondsSinceEpoch ~/
-                                    1000,
-                              ),
-                            );
+                        String? uploadedIconUrl;
+                        if (pickedIconBytes != null) {
+                          uploadedIconUrl = await repo.uploadMediaBytes(
+                            bucket: 'masjid-media',
+                            path: 'skill_icons/$id.jpg',
+                            bytes: pickedIconBytes!,
+                            contentType: 'image/jpeg',
+                          );
+                        }
+                        await repo.upsertSkillCategory(
+                          SkillCategory(
+                            categoryId: id,
+                            title: title,
+                            subtitle: subCtrl.text.trim(),
+                            iconKey: categoryKey,
+                            iconUrl: uploadedIconUrl,
+                            sortOrder:
+                                DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                          ),
+                        );
                         if (ctx.mounted) Navigator.pop(ctx, true);
                       } catch (e) {
                         setLocal(() {
@@ -157,7 +221,7 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                         color: Colors.white,
                       ),
                     )
-                  : const Text('Add Skill'),
+                  : const Text('Save Skill'),
             ),
           ],
         ),
@@ -169,7 +233,7 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
   }
 
   bool _matchesPill(SkillCategory c) {
-    if (_selectedPill == 'all') return true;
+    if (_selectedPill == 'skills' || _selectedPill == 'education') return true;
     if (_selectedPill == 'coding') {
       return ['python', 'web', 'ai', 'code'].contains(c.iconKey);
     }
@@ -196,52 +260,72 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
           EmeraldMosqueHeader(
             minHeight: 122,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 12, 16),
+              padding: EdgeInsets.fromLTRB(
+                widget.embeddedInTab ? 16 : 8,
+                10,
+                14,
+                16,
+              ),
               child: Column(
                 children: [
                   Row(
                     children: [
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back_rounded,
-                            color: Colors.white),
-                        onPressed: () => Navigator.pop(context),
-                      ),
+                      if (!widget.embeddedInTab)
+                        IconButton(
+                          icon: const Icon(Icons.arrow_back_rounded,
+                              color: Colors.white),
+                          onPressed: () => Navigator.pop(context),
+                        ),
                       const Icon(Icons.school_rounded,
-                          color: Color(0xFFF3D48B), size: 22),
+                          color: Color(0xFFF5D587), size: 24),
                       const SizedBox(width: 8),
                       const Expanded(
-                        child: Text(
-                          'Skills & Learning',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Academic',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'Skills & Islamic Education',
+                              style: TextStyle(
+                                color: Color(0xFFDCEADF),
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       if (isAdmin)
                         TextButton.icon(
                           onPressed: _showAddSkillDialog,
                           icon: const Icon(Icons.add_circle_outline_rounded,
-                              color: Color(0xFFF3D48B), size: 18),
+                              color: Color(0xFFF5D587), size: 18),
                           label: const Text(
                             'Add Skill',
                             style: TextStyle(
-                              color: Color(0xFFF3D48B),
+                              color: Color(0xFFF5D587),
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: widget.embeddedInTab ? 0 : 8,
+                    ),
                     child: TextField(
                       controller: _searchCtrl,
                       onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
-                        hintText: 'Search skills, courses or workshops...',
+                        hintText: 'Search skills, Quran, or Hadith books...',
                         prefixIcon: Icon(Icons.search_rounded),
                         filled: true,
                         fillColor: AppColors.surface,
@@ -265,8 +349,15 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                     children: [
                       _TopSkillPill(
                         label: 'Skills',
-                        selected: _selectedPill == 'all',
-                        onTap: () => setState(() => _selectedPill = 'all'),
+                        selected: _selectedPill == 'skills',
+                        onTap: () => setState(() => _selectedPill = 'skills'),
+                      ),
+                      const SizedBox(width: 8),
+                      _TopSkillPill(
+                        label: 'Education',
+                        selected: _selectedPill == 'education',
+                        onTap: () =>
+                            setState(() => _selectedPill = 'education'),
                       ),
                       const SizedBox(width: 8),
                       _TopSkillPill(
@@ -282,7 +373,7 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                       ),
                       const SizedBox(width: 8),
                       _TopSkillPill(
-                        label: 'Career & Excel',
+                        label: 'Career',
                         selected: _selectedPill == 'business',
                         onTap: () => setState(() => _selectedPill = 'business'),
                       ),
@@ -296,14 +387,14 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF0A3C29), Color(0xFF166144)],
+                      colors: [Color(0xFF062E20), Color(0xFF156143)],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
                     borderRadius: BorderRadius.circular(22),
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.primaryDeep.withValues(alpha: 0.16),
+                        color: AppColors.primaryDeep.withValues(alpha: 0.2),
                         blurRadius: 16,
                         offset: const Offset(0, 6),
                       ),
@@ -311,51 +402,86 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            const Text(
                               'Upgrade Your Skills\nfor a Better Future',
                               style: TextStyle(
-                                color: Color(0xFFFBF6E8),
+                                color: Color(0xFFFCF7E8),
                                 fontSize: 17.5,
                                 fontWeight: FontWeight.w800,
                                 height: 1.25,
                               ),
                             ),
-                            SizedBox(height: 6),
-                            Text(
+                            const SizedBox(height: 5),
+                            const Text(
                               'Learn • Practice • Grow',
                               style: TextStyle(
-                                color: Color(0xFFF0D48C),
+                                color: Color(0xFFF3D48B),
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF3D48B),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: const Text(
+                                'Explore Skills ->',
+                                style: TextStyle(
+                                  color: Color(0xFF062E20),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
                       Container(
-                        width: 68,
-                        height: 68,
+                        width: 72,
+                        height: 72,
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
-                            color: const Color(0xFFF0D48C).withValues(alpha: 0.4),
+                            color: const Color(0xFFF0D48C).withValues(alpha: 0.45),
                           ),
                         ),
                         child: const Icon(
                           Icons.laptop_mac_rounded,
-                          color: Color(0xFFF6E0A2),
-                          size: 36,
+                          color: Color(0xFFF7E0A3),
+                          size: 38,
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 18),
+
+                if (_selectedPill == 'education') ...[
+                  _EducationResourcesSection(
+                    onOpenQuran: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const QuranHubScreen()),
+                    ),
+                    onOpenBooks: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const HadithBooksScreen(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
 
                 Row(
                   children: [
@@ -523,17 +649,29 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Container(
-                                  width: 44,
-                                  height: 44,
+                                  width: 46,
+                                  height: 46,
+                                  clipBehavior: Clip.antiAlias,
                                   decoration: BoxDecoration(
                                     color: tint.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(13),
                                   ),
-                                  child: Icon(
-                                    _skillIconForKey(cat.iconKey),
-                                    color: tint,
-                                    size: 25,
-                                  ),
+                                  child: (cat.iconUrl != null &&
+                                          cat.iconUrl!.isNotEmpty)
+                                      ? Image.network(
+                                          cat.iconUrl!,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => Icon(
+                                            _skillIconForKey(cat.iconKey),
+                                            color: tint,
+                                            size: 25,
+                                          ),
+                                        )
+                                      : Icon(
+                                          _skillIconForKey(cat.iconKey),
+                                          color: tint,
+                                          size: 25,
+                                        ),
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
@@ -556,11 +694,125 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                     );
                   },
                 ),
+                if (_selectedPill != 'education') ...[
+                  const SizedBox(height: 20),
+                  _EducationResourcesSection(
+                    onOpenQuran: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const QuranHubScreen()),
+                    ),
+                    onOpenBooks: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const HadithBooksScreen(),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EducationResourcesSection extends StatelessWidget {
+  final VoidCallback onOpenQuran;
+  final VoidCallback onOpenBooks;
+
+  const _EducationResourcesSection({
+    required this.onOpenQuran,
+    required this.onOpenBooks,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Row(
+          children: [
+            Icon(
+              Icons.menu_book_rounded,
+              color: AppColors.primarySage,
+              size: 19,
+            ),
+            SizedBox(width: 6),
+            Text(
+              'Education Resources',
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 6,
+            ),
+            leading: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.primarySage.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(
+                Icons.menu_book_rounded,
+                color: AppColors.primarySage,
+              ),
+            ),
+            title: const Text(
+              'Holy Quran (Online Reader)',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+            ),
+            subtitle: const Text(
+              'Surah & Para Index • Bookmarks • 614 Pages',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: onOpenQuran,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 6,
+            ),
+            leading: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.accentGoldBg,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(
+                Icons.auto_stories_rounded,
+                color: AppColors.primaryDeep,
+              ),
+            ),
+            title: const Text(
+              'Hadith & Islamic Books',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+            ),
+            subtitle: const Text(
+              'Authentic Collections & Study PDFs',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: onOpenBooks,
+          ),
+        ),
+      ],
     );
   }
 }

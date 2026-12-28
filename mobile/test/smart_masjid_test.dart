@@ -15,7 +15,6 @@ import 'package:smart_masjid_network/core/widgets/announcement_feed_widgets.dart
 import 'package:smart_masjid_network/features/hadith/hadith_books_screen.dart';
 import 'package:smart_masjid_network/features/masjid/masjid_detail_screen.dart';
 import 'package:smart_masjid_network/features/masjid/mosque_admin_dashboard.dart';
-import 'package:smart_masjid_network/features/onboarding/guide_video_screen.dart';
 import 'package:smart_masjid_network/features/organizations/organization_detail_screen.dart';
 import 'package:smart_masjid_network/features/profile/profile_screen.dart';
 import 'package:smart_masjid_network/features/quran/quran_hub_screen.dart';
@@ -430,15 +429,10 @@ void main() {
         expect(find.text('Azan Finder'), findsOneWidget);
         expect(find.text('Sign in'), findsWidgets);
 
-        // Sign in transitions to First-Time Guide Video Screen first
+        // Sign in transitions directly to Strict Permissions Screen (guide video removed)
         await tester.enterText(find.byType(TextField).first, 'ahmad@smartmasjid.in');
         await tester.enterText(find.byType(TextField).last, 'password123');
         await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-
-        expect(find.text('Welcome to Azan Finder'), findsOneWidget);
-        await tester.tap(find.text('Continue to App'));
         await tester.pumpAndSettle();
 
         expect(find.text('Enable Essential Permissions'), findsOneWidget);
@@ -470,12 +464,13 @@ void main() {
         expect(find.text('Quran'), findsOneWidget);
         expect(find.text('Books'), findsOneWidget);
         expect(find.text('Hadith of the Day'), findsNothing);
-        expect(find.text('Community'), findsOneWidget);
+        expect(find.text('Academic'), findsOneWidget);
+        expect(find.text('Ummah'), findsOneWidget);
         expect(find.text('Profile'), findsOneWidget);
         expect(find.text('Ask Masjid AI'), findsNothing);
 
-        // Switching to Community/Profile then tapping Back returns to Home first
-        await tester.tap(find.text('Community'));
+        // Switching to Ummah/Profile then tapping Back returns to Home first
+        await tester.tap(find.text('Ummah'));
         await tester.pumpAndSettle();
         final dynamic widgetsAppState = tester.state(find.byType(WidgetsApp));
         await widgetsAppState.didPopRoute();
@@ -849,7 +844,7 @@ void main() {
         expect(find.text('Al-Noor Foundation'), findsOneWidget);
         expect(find.textContaining('Official Messages'), findsOneWidget);
 
-        // 5. ProfileScreen includes Watch App Guide Video & GuideVideoScreen builds cleanly
+        // 5. ProfileScreen hides guide video & MainNavigationShell has 4 tabs (Home, Academic, Ummah, Profile)
         await tester.pumpWidget(
           ProviderScope(
             key: UniqueKey(),
@@ -864,7 +859,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Watch App Guide Video'), findsOneWidget);
+        expect(find.text('My Profile'), findsOneWidget);
+        expect(find.text('Watch App Guide Video'), findsNothing);
 
         await tester.pumpWidget(
           ProviderScope(
@@ -875,14 +871,15 @@ void main() {
             ],
             child: MaterialApp(
               theme: AppTheme.light(),
-              home: const GuideVideoScreen(),
+              home: const MainNavigationShell(),
             ),
           ),
         );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        expect(find.text('Welcome to Azan Finder'), findsOneWidget);
-        expect(find.text('Continue to App'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.text('Home'), findsOneWidget);
+        expect(find.text('Academic'), findsOneWidget);
+        expect(find.text('Ummah'), findsOneWidget);
+        expect(find.text('Profile'), findsOneWidget);
 
         // 6. Announcement delete permission + Super Admin Console icon tabs + Quran Offline card
         final superAdminRepo = LocalSmartMasjidRepository()
@@ -986,10 +983,24 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Skills & Learning'), findsOneWidget);
+        expect(find.text('Academic'), findsOneWidget);
         expect(find.text('Add More Skill'), findsOneWidget);
         expect(find.text('Python & Data Science'), findsOneWidget);
 
+        await tester.tap(find.text('Add More Skill').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Upload Icon (Gallery)'), findsOneWidget);
+        expect(find.text('Short Subtitle'), findsOneWidget);
+        expect(find.text('Category'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Education'));
+        await tester.pumpAndSettle();
+        expect(find.text('Education Resources'), findsOneWidget);
+        expect(find.text('Holy Quran (Online Reader)'), findsOneWidget);
+        await tester.tap(find.text('Skills'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Python & Data Science'));
         await tester.pumpAndSettle();
         expect(find.text('Python Full 3-Hour Course'), findsOneWidget);

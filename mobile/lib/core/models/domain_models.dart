@@ -858,6 +858,7 @@ class SkillCategory {
   final String title;
   final String subtitle;
   final String iconKey;
+  final String? iconUrl;
   final int sortOrder;
 
   const SkillCategory({
@@ -865,6 +866,7 @@ class SkillCategory {
     required this.title,
     this.subtitle = '',
     this.iconKey = 'code',
+    this.iconUrl,
     this.sortOrder = 0,
   });
 
@@ -874,6 +876,7 @@ class SkillCategory {
       title: (map['title'] ?? '') as String,
       subtitle: (map['subtitle'] ?? '') as String,
       iconKey: (map['icon_key'] ?? map['iconKey'] ?? 'code') as String,
+      iconUrl: (map['icon_url'] ?? map['iconUrl']) as String?,
       sortOrder: (map['sort_order'] ?? map['sortOrder'] ?? 0) as int,
     );
   }
@@ -883,6 +886,7 @@ class SkillCategory {
         'title': title,
         'subtitle': subtitle,
         'icon_key': iconKey,
+        'icon_url': iconUrl,
         'sort_order': sortOrder,
       };
 }

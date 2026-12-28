@@ -6,20 +6,20 @@ import 'package:google_fonts/google_fonts.dart';
 class AppColors {
   AppColors._();
 
-  // Light Palette (Warm Cream-Ivory + Forest Emerald + Warm Gold)
-  static const Color canvas = Color(0xFFF3F0E6);
-  static const Color surface = Color(0xFFFAF7EF);
-  static const Color softContainer = Color(0xFFE5ECE4);
-  static const Color softMintTint = Color(0xFFEDE9DC);
-  static const Color softBorder = Color(0xFFDDD7C7);
+  // Light Palette (Warm Cream-Ivory + Rich Night Emerald + Luminous Amber Gold)
+  static const Color canvas = Color(0xFFF6F3EA);
+  static const Color surface = Color(0xFFFEFCF7);
+  static const Color softContainer = Color(0xFFE3EEE6);
+  static const Color softMintTint = Color(0xFFEBE5D5);
+  static const Color softBorder = Color(0xFFE0DAC8);
 
-  static const Color primarySage = Color(0xFF135D41);
-  static const Color primaryDeep = Color(0xFF0B3D2A);
-  static const Color secondaryJade = Color(0xFF2D7D5C);
-  static const Color accentGold = Color(0xFFD59B38);
-  static const Color accentGoldBg = Color(0xFFFCF2D9);
-  static const Color textPrimary = Color(0xFF14241D);
-  static const Color textSecondary = Color(0xFF5D6D63);
+  static const Color primarySage = Color(0xFF0E5A3E);
+  static const Color primaryDeep = Color(0xFF063122);
+  static const Color secondaryJade = Color(0xFF1E7B56);
+  static const Color accentGold = Color(0xFFE0A43A);
+  static const Color accentGoldBg = Color(0xFFFFF4D6);
+  static const Color textPrimary = Color(0xFF10241C);
+  static const Color textSecondary = Color(0xFF56685E);
 
   // Verification Status Indicators
   static const Color verifiedGreen = Color(0xFF167E53);
@@ -108,11 +108,15 @@ class AppTheme {
       ),
       cardTheme: CardThemeData(
         color: AppColors.surface,
-        elevation: 0,
+        elevation: 1.8,
+        shadowColor: const Color(0xFF0A3D29).withValues(alpha: 0.08),
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: AppColors.softBorder, width: 1),
+          side: BorderSide(
+            color: AppColors.softBorder.withValues(alpha: 0.85),
+            width: 0.9,
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
