@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
@@ -150,19 +151,19 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                       const Icon(Icons.groups_rounded,
                           color: Color(0xFFF5D587)),
                       const SizedBox(width: 10),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Ummah',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 19,
-                                fontWeight: FontWeight.w800,
+                              style: GoogleFonts.playfairDisplay(
+                                color: const Color(0xFFFCF7E8),
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                            Text(
+                            const Text(
                               'Together for a Better Ummah',
                               style: TextStyle(
                                 color: Color(0xFFDCEADF),

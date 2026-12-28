@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../app/l10n/app_localizations.dart';
 import '../../app/providers/app_providers.dart';
@@ -154,12 +155,12 @@ class ProfileScreen extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      const Text(
+                      Text(
                         'My Profile',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
+                        style: GoogleFonts.playfairDisplay(
+                          color: const Color(0xFFFCF7E8),
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const Spacer(),

@@ -1,25 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Warm Cream Off-White & Deep Forest Emerald theme (zero bright white glare)
-/// inspired by the calm Islamic academic UI aesthetic.
+/// Royal Andalusian Linen, Deep Forest Emerald & Antique Gold palette.
 class AppColors {
   AppColors._();
 
-  // Light Palette (Warm Cream-Ivory + Rich Night Emerald + Luminous Amber Gold)
-  static const Color canvas = Color(0xFFF6F3EA);
-  static const Color surface = Color(0xFFFEFCF7);
-  static const Color softContainer = Color(0xFFE3EEE6);
-  static const Color softMintTint = Color(0xFFEBE5D5);
-  static const Color softBorder = Color(0xFFE0DAC8);
+  // Light Palette (Warm Linen + Royal Andalusian Emerald + Antique Gold)
+  static const Color canvas = Color(0xFFF7F3E8);
+  static const Color surface = Color(0xFFFEFCF6);
+  static const Color softContainer = Color(0xFFE5EFE7);
+  static const Color softMintTint = Color(0xFFEDE7D5);
+  static const Color softBorder = Color(0xFFDFD7C1);
 
-  static const Color primarySage = Color(0xFF0E5A3E);
-  static const Color primaryDeep = Color(0xFF063122);
-  static const Color secondaryJade = Color(0xFF1E7B56);
-  static const Color accentGold = Color(0xFFE0A43A);
-  static const Color accentGoldBg = Color(0xFFFFF4D6);
-  static const Color textPrimary = Color(0xFF10241C);
-  static const Color textSecondary = Color(0xFF56685E);
+  static const Color primarySage = Color(0xFF0A4630);
+  static const Color primaryDeep = Color(0xFF05271B);
+  static const Color secondaryJade = Color(0xFF156949);
+  static const Color accentGold = Color(0xFFE0AC44);
+  static const Color accentGoldLight = Color(0xFFF4D98E);
+  static const Color accentGoldBg = Color(0xFFFAF0D7);
+  static const Color textPrimary = Color(0xFF0E2219);
+  static const Color textSecondary = Color(0xFF5A6B60);
 
   // Verification Status Indicators
   static const Color verifiedGreen = Color(0xFF167E53);
@@ -44,9 +44,16 @@ class AppTheme {
   static TextTheme _buildTextTheme(TextTheme base, Color primary, Color muted) {
     final jakarta = GoogleFonts.plusJakartaSansTextTheme(base);
     return jakarta.copyWith(
-      headlineSmall: jakarta.headlineSmall?.copyWith(
-        fontWeight: FontWeight.w800,
-        letterSpacing: -0.4,
+      headlineMedium: GoogleFonts.playfairDisplay(
+        fontSize: 27,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
+        color: primary,
+      ),
+      headlineSmall: GoogleFonts.playfairDisplay(
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
         color: primary,
       ),
       titleLarge: jakarta.titleLarge?.copyWith(

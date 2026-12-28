@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
@@ -279,19 +280,19 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                       const Icon(Icons.school_rounded,
                           color: Color(0xFFF5D587), size: 24),
                       const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Academic',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 19,
-                                fontWeight: FontWeight.w800,
+                              style: GoogleFonts.playfairDisplay(
+                                color: const Color(0xFFFCF7E8),
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                            Text(
+                            const Text(
                               'Skills & Islamic Education',
                               style: TextStyle(
                                 color: Color(0xFFDCEADF),
@@ -550,52 +551,47 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 3,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                        childAspectRatio: 0.84,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 14,
+                        childAspectRatio: 0.76,
                       ),
                       itemBuilder: (_, idx) {
                         if (isAdmin && idx == filtered.length) {
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(16),
+                          return GlossyTile3D(
+                            finish: TileFinish3D.gold,
+                            size: 64,
+                            icon: Icons.add_circle_outline_rounded,
+                            label: 'Add More Skill',
                             onTap: _showAddSkillDialog,
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: AppColors.accentGoldBg,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: AppColors.accentGold.withValues(alpha: 0.5),
-                                ),
-                              ),
-                              child: const Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    Icons.add_circle_outline_rounded,
-                                    color: AppColors.primaryDeep,
-                                    size: 30,
-                                  ),
-                                  SizedBox(height: 6),
-                                  Text(
-                                    'Add More\nSkill',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.primaryDeep,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
                           );
                         }
 
                         final cat = filtered[idx];
-                        final tint = _skillColorForKey(cat.iconKey);
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(16),
+                        final finish = idx % 3 == 0
+                            ? TileFinish3D.emerald
+                            : idx % 3 == 1
+                                ? TileFinish3D.gold
+                                : TileFinish3D.ivory;
+                        final customOrIcon = (cat.iconUrl != null &&
+                                cat.iconUrl!.isNotEmpty)
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(14),
+                                child: Image.network(
+                                  cat.iconUrl!,
+                                  width: 48,
+                                  height: 48,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Icon(
+                                    _skillIconForKey(cat.iconKey),
+                                    color: finish == TileFinish3D.emerald
+                                        ? const Color(0xFFF2C86D)
+                                        : AppColors.primaryDeep,
+                                    size: 27,
+                                  ),
+                                ),
+                              )
+                            : null;
+                        return GestureDetector(
                           onLongPress: !isAdmin
                               ? null
                               : () async {
@@ -629,64 +625,17 @@ class _SkillsScreenState extends ConsumerState<SkillsScreen> {
                                     if (mounted) setState(() => _reloadSeed++);
                                   }
                                 },
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => SkillVideosScreen(category: cat),
-                            ),
-                          ),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.surface,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: AppColors.softBorder),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Container(
-                                  width: 46,
-                                  height: 46,
-                                  clipBehavior: Clip.antiAlias,
-                                  decoration: BoxDecoration(
-                                    color: tint.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(13),
-                                  ),
-                                  child: (cat.iconUrl != null &&
-                                          cat.iconUrl!.isNotEmpty)
-                                      ? Image.network(
-                                          cat.iconUrl!,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Icon(
-                                            _skillIconForKey(cat.iconKey),
-                                            color: tint,
-                                            size: 25,
-                                          ),
-                                        )
-                                      : Icon(
-                                          _skillIconForKey(cat.iconKey),
-                                          color: tint,
-                                          size: 25,
-                                        ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  cat.title,
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 11.2,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.2,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                              ],
+                          child: GlossyTile3D(
+                            finish: finish,
+                            size: 64,
+                            icon: _skillIconForKey(cat.iconKey),
+                            customIcon: customOrIcon,
+                            label: cat.title,
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => SkillVideosScreen(category: cat),
+                              ),
                             ),
                           ),
                         );

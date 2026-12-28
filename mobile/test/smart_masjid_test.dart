@@ -457,8 +457,11 @@ void main() {
         await tester.tap(find.text('Allow Location'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Continue to Azan Finder'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 800));
 
+        expect(find.text('Assalamu Alaikum'), findsOneWidget);
+        expect(find.text('Fajr'), findsOneWidget);
         expect(find.text('Near Me'), findsOneWidget);
         expect(find.text('Masjid Map'), findsOneWidget);
         expect(find.text('Quran'), findsOneWidget);
@@ -471,10 +474,12 @@ void main() {
 
         // Switching to Ummah/Profile then tapping Back returns to Home first
         await tester.tap(find.text('Ummah'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
         final dynamic widgetsAppState = tester.state(find.byType(WidgetsApp));
         await widgetsAppState.didPopRoute();
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Near Me'), findsOneWidget);
 
         // Mosque Owner Studio renders quick steppers + direct edit for mosqueAdmin
@@ -875,7 +880,8 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 800));
         expect(find.text('Home'), findsOneWidget);
         expect(find.text('Academic'), findsOneWidget);
         expect(find.text('Ummah'), findsOneWidget);
@@ -984,7 +990,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Academic'), findsOneWidget);
-        expect(find.text('Add More Skill'), findsOneWidget);
+        expect(find.text('Add More Skill'), findsWidgets);
         expect(find.text('Python & Data Science'), findsOneWidget);
 
         await tester.tap(find.text('Add More Skill').first);

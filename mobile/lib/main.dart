@@ -102,31 +102,124 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         }
       },
       child: Scaffold(
+        backgroundColor: AppColors.canvas,
         body: IndexedStack(index: _tabIndex, children: screens),
-        bottomNavigationBar: NavigationBar(
+        bottomNavigationBar: _FloatingAndalusianNavBar(
           selectedIndex: _tabIndex,
-          onDestinationSelected: (i) => setState(() => _tabIndex = i),
-          destinations: [
-            NavigationDestination(
-              icon: const Icon(Icons.home_outlined),
-              selectedIcon: const Icon(Icons.home_rounded),
+          onSelect: (i) => setState(() => _tabIndex = i),
+          items: [
+            (
+              icon: Icons.home_outlined,
+              selectedIcon: Icons.home_rounded,
               label: l10n.t('navHome'),
             ),
-            NavigationDestination(
-              icon: const Icon(Icons.school_outlined),
-              selectedIcon: const Icon(Icons.school_rounded),
+            (
+              icon: Icons.school_outlined,
+              selectedIcon: Icons.school_rounded,
               label: l10n.t('navAcademic'),
             ),
-            NavigationDestination(
-              icon: const Icon(Icons.groups_outlined),
-              selectedIcon: const Icon(Icons.groups_rounded),
+            (
+              icon: Icons.groups_outlined,
+              selectedIcon: Icons.groups_rounded,
               label: l10n.t('navCommunity'),
             ),
-            NavigationDestination(
-              icon: const Icon(Icons.person_outline),
-              selectedIcon: const Icon(Icons.person_rounded),
+            (
+              icon: Icons.person_outline,
+              selectedIcon: Icons.person_rounded,
               label: l10n.t('navProfile'),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FloatingAndalusianNavBar extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+  final List<({IconData icon, IconData selectedIcon, String label})> items;
+
+  const _FloatingAndalusianNavBar({
+    required this.selectedIndex,
+    required this.onSelect,
+    required this.items,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(
+            color: AppColors.softBorder.withValues(alpha: 0.9),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primaryDeep.withValues(alpha: 0.12),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (var i = 0; i < items.length; i++)
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: () => onSelect(i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: i == selectedIndex
+                          ? AppColors.primarySage
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          i == selectedIndex
+                              ? items[i].selectedIcon
+                              : items[i].icon,
+                          size: 21,
+                          color: i == selectedIndex
+                              ? Colors.white
+                              : AppColors.textSecondary,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          items[i].label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: i == selectedIndex
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                            color: i == selectedIndex
+                                ? Colors.white
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
