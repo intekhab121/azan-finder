@@ -5,7 +5,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -75,26 +74,6 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
     } catch (_) {}
   }
 
-  Future<void> _precacheBookPdf(HadithBook book) async {
-    if (book.pdfUrl.isEmpty) return;
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final booksDir = Directory('${dir.path}/hadith_books');
-      if (!await booksDir.exists()) await booksDir.create(recursive: true);
-      final file = File('${booksDir.path}/${book.bookId}.pdf');
-      if (await file.exists() && await file.length() > 1000) return;
-      final res = await http
-          .get(Uri.parse(book.pdfUrl))
-          .timeout(const Duration(seconds: 40));
-      if (res.statusCode == 200 && res.bodyBytes.length > 1000) {
-        await file.writeAsBytes(res.bodyBytes, flush: true);
-        if (mounted) {
-          setState(() => _offlineBookIds = {..._offlineBookIds, book.bookId});
-        }
-      }
-    } catch (_) {}
-  }
-
   Future<void> _loadAll() async {
     if (_books.isEmpty && mounted) setState(() => _loading = true);
     try {
@@ -112,9 +91,18 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
       if (mounted) {
         setState(() => _books = books);
         unawaited(_refreshOfflineStatus(books));
-        // Background-cache the top uncached book silently so first open is instant
-        if (books.isNotEmpty) {
-          unawaited(_precacheBookPdf(books.first));
+        // Pre-warm lightweight thumbnail covers without competing with a large PDF download
+        for (final b in books.take(8)) {
+          final cover = b.coverUrl;
+          if (cover != null && cover.isNotEmpty) {
+            unawaited(
+              precacheImage(
+                NetworkImage(_optimizeCoverUrl(cover)),
+                context,
+                onError: (_, __) {},
+              ).catchError((_) {}),
+            );
+          }
         }
       }
     } catch (e) {
@@ -440,6 +428,17 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
     );
   }
 
+  static String _optimizeCoverUrl(String url) {
+    final trimmed = url.trim();
+    const marker = '/image/upload/';
+    if (trimmed.contains('res.cloudinary.com') &&
+        trimmed.contains(marker) &&
+        !trimmed.contains('/image/upload/w_')) {
+      return trimmed.replaceFirst(marker, '/image/upload/w_240,c_limit,f_auto,q_auto:good/');
+    }
+    return trimmed;
+  }
+
   Widget _buildBooksList(List<HadithBook> items, bool isAdmin) {
     if (items.isEmpty) {
       return Center(
@@ -488,8 +487,9 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                       color: AppColors.softMintTint,
                       child: b.coverUrl != null && b.coverUrl!.isNotEmpty
                           ? Image.network(
-                              b.coverUrl!,
+                              _optimizeCoverUrl(b.coverUrl!),
                               fit: BoxFit.cover,
+                              cacheWidth: 240,
                               errorBuilder: (_, __, ___) => const Icon(
                                 Icons.menu_book_rounded,
                                 color: AppColors.primarySage,

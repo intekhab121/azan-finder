@@ -1169,6 +1169,53 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.byType(FloatingActionButton), findsNothing);
+
+        // DPDP Privacy Policy & Account Erasure + SuperAdminDashboard RBAC guard
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(normalRepo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const SuperAdminDashboard(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            'Super Admin privileges are required to view this console.',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(normalRepo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const ProfileScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Privacy Policy & DPDP Rights'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Privacy Policy & DPDP Rights'), findsOneWidget);
+        expect(find.text('Delete My Account'), findsOneWidget);
+
+        await normalRepo.deleteAccount();
+        expect(await normalRepo.getCurrentUser(), isNull);
       },
     );
   });

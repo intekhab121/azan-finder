@@ -179,6 +179,9 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     );
   }
 
+  static const String _publicMasjidSelect =
+      'masjid_id, name, local_name, photo_url, gallery_urls, address, state, district, city, locality, latitude, longitude, geohash, timezone, verification_status, google_place_id, primary_admin_uid, follower_count, prayer_timings(*)';
+
   @override
   Future<void> signOut() async {
     try {
@@ -186,6 +189,18 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     } catch (_) {
       // Ensure local sign-out never fails on stale sockets during account switching.
     }
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    final res = await _client.functions.invoke(
+      'cloudinary-sign',
+      body: {'action': 'delete_account'},
+    );
+    if (res.status != 200) {
+      throw StateError('Unable to delete account right now. Please try again.');
+    }
+    await signOut();
   }
 
   @override
@@ -252,18 +267,61 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     void Function(double progress)? onProgress,
   }) async {
     onProgress?.call(0.05);
-    final lower = path.toLowerCase();
-    var resolvedMime = contentType;
+    final lower = path.toLowerCase().trim();
+    const blockedExts = [
+      '.svg',
+      '.html',
+      '.htm',
+      '.js',
+      '.mjs',
+      '.exe',
+      '.apk',
+      '.sh',
+      '.bat',
+      '.php',
+      '.xml',
+    ];
+    if (blockedExts.any(lower.endsWith)) {
+      throw StateError('Unsupported or unsafe file type blocked.');
+    }
+    var resolvedMime = contentType.toLowerCase().trim();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+      resolvedMime = 'image/jpeg';
+    }
     if (lower.endsWith('.png')) resolvedMime = 'image/png';
     if (lower.endsWith('.webp')) resolvedMime = 'image/webp';
+    if (lower.endsWith('.gif')) resolvedMime = 'image/gif';
     if (lower.endsWith('.mp3')) resolvedMime = 'audio/mpeg';
     if (lower.endsWith('.wav')) resolvedMime = 'audio/wav';
     if (lower.endsWith('.m4a') || lower.endsWith('.aac')) {
       resolvedMime = 'audio/mp4';
     }
     if (lower.endsWith('.ogg')) resolvedMime = 'audio/ogg';
-    if (lower.endsWith('.mp4')) resolvedMime = 'video/mp4';
+    if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) {
+      resolvedMime = 'video/mp4';
+    }
+    if (lower.endsWith('.mov')) resolvedMime = 'video/quicktime';
+    if (lower.endsWith('.webm')) resolvedMime = 'video/webm';
     if (lower.endsWith('.pdf')) resolvedMime = 'application/pdf';
+
+    const allowedMimes = {
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+      'audio/mpeg',
+      'audio/wav',
+      'audio/mp4',
+      'audio/ogg',
+      'audio/aac',
+      'video/mp4',
+      'video/quicktime',
+      'video/webm',
+      'application/pdf',
+    };
+    if (!allowedMimes.contains(resolvedMime)) {
+      throw StateError('Unsupported file format ($resolvedMime).');
+    }
 
     var payload = bytes;
     final isImage = resolvedMime.startsWith('image/');
@@ -274,6 +332,16 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       );
     }
     onProgress?.call(0.15);
+
+    if (isImage && payload.length > 10 * 1024 * 1024) {
+      throw StateError('Image is too large (max 10 MB after compression).');
+    }
+    if (resolvedMime.startsWith('audio/') && payload.length > 15 * 1024 * 1024) {
+      throw StateError('Audio file is too large (max 15 MB).');
+    }
+    if (resolvedMime.startsWith('video/') && payload.length > 48 * 1024 * 1024) {
+      throw StateError('Video clip is too large (max 48 MB).');
+    }
 
     // Cloudinary Free caps raw/PDF at 10 MB and Supabase Storage caps at 50 MB.
     final isPdf = resolvedMime == 'application/pdf';
@@ -445,7 +513,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       final rows = await _withTlsRetry(
         () => _client
             .from('masjids')
-            .select('*, prayer_timings(*)')
+            .select(_publicMasjidSelect)
             .eq('verification_status', 'verified')
             .limit(60),
       );
@@ -1781,7 +1849,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   Future<List<Masjid>> getAllVerifiedMasjids() async {
     final rows = await _client
         .from('masjids')
-        .select('*, prayer_timings(*)')
+        .select(_publicMasjidSelect)
         .eq('verification_status', 'verified')
         .order('created_at', ascending: false)
         .limit(80);

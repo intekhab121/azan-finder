@@ -418,6 +418,18 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<void> deleteAccount() async {
+    final uid = _currentUser?.uid;
+    if (uid != null) {
+      _users.remove(uid);
+      _followedMasjids.remove(uid);
+      _activePrayer.remove(uid);
+      _notifPrefs.remove(uid);
+    }
+    await signOut();
+  }
+
+  @override
   Future<void> updateUserPreferences({
     String? preferredLanguage,
     String? timeFormat,

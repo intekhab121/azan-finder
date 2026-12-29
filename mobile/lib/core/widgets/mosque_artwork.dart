@@ -348,25 +348,29 @@ class _PrayerHorizonClockCardState extends State<PrayerHorizonClockCard>
     final asr = toMins(widget.timings.asrJamaat);
     final maghrib = toMins(widget.timings.maghribJamaat);
     final isha = toMins(widget.timings.ishaJamaat);
-    final stops = [fajr, dhuhr, asr, maghrib, isha];
+    final prayerStops = [fajr, dhuhr, asr, maghrib, isha];
+    const stopPositions = [0.12, 0.31, 0.50, 0.69, 0.88];
 
-    // 6-stop circular horizon: Fajr(0.0) -> Dhuhr(0.2) -> Asr(0.4) -> Maghrib(0.6) -> Isha(0.8) -> Next Fajr(1.0)
-    // After Isha ends or before Fajr, dot leaves Isha (0.80) and moves smoothly toward Fajr (1.00).
+    // 5-prayer arc (Fajr -> Dhuhr -> Asr -> Maghrib -> Isha) with sun at 0.0 and moon at 1.0:
+    // - After Isha until 11:59 PM: dot rests near Moon (0.88 -> 0.98)
+    // - After 12:00 AM midnight until Fajr: dot resets to Sun side (0.02 -> 0.12) moving toward Fajr!
     if (nowMins < fajr) {
-      final nightSpan = math.max(1, (1440 - isha) + fajr);
-      final elapsed = (1440 - isha) + nowMins;
-      return (0.80 + (elapsed / nightSpan) * 0.20).clamp(0.81, 0.99);
+      final dawnSpan = math.max(1, fajr);
+      final frac = (nowMins / dawnSpan).clamp(0.0, 1.0);
+      return (0.02 + frac * (stopPositions.first - 0.02)).clamp(0.02, 0.12);
     }
     if (nowMins >= isha) {
-      final nightSpan = math.max(1, (1440 - isha) + fajr);
-      final elapsed = nowMins - isha;
-      return (0.80 + (elapsed / nightSpan) * 0.20).clamp(0.80, 0.99);
+      final nightBeforeMidnight = math.max(1, 1440 - isha);
+      final frac = ((nowMins - isha) / nightBeforeMidnight).clamp(0.0, 1.0);
+      return (stopPositions.last + frac * (0.98 - stopPositions.last))
+          .clamp(0.88, 0.98);
     }
-    for (var i = 0; i < stops.length - 1; i++) {
-      if (nowMins >= stops[i] && nowMins <= stops[i + 1]) {
-        final span = math.max(1, stops[i + 1] - stops[i]);
-        final frac = (nowMins - stops[i]) / span;
-        return (i * 0.20) + frac * 0.20;
+    for (var i = 0; i < prayerStops.length - 1; i++) {
+      if (nowMins >= prayerStops[i] && nowMins <= prayerStops[i + 1]) {
+        final span = math.max(1, prayerStops[i + 1] - prayerStops[i]);
+        final frac = (nowMins - prayerStops[i]) / span;
+        return stopPositions[i] +
+            frac * (stopPositions[i + 1] - stopPositions[i]);
       }
     }
     return 0.5;
@@ -402,7 +406,7 @@ class _PrayerHorizonClockCardState extends State<PrayerHorizonClockCard>
         child: Column(
           children: [
             SizedBox(
-              height: 132,
+              height: 142,
               width: double.infinity,
               child: AnimatedBuilder(
                 animation: _pulseCtrl,
@@ -415,7 +419,6 @@ class _PrayerHorizonClockCardState extends State<PrayerHorizonClockCard>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      const SizedBox(height: 52),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -560,9 +563,9 @@ class _HorizonArcClockPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p0 = Offset(22, size.height - 20);
-    final p1 = Offset(size.width * 0.5, -14);
-    final p2 = Offset(size.width - 22, size.height - 20);
+    final p0 = Offset(24, size.height - 20);
+    final p1 = Offset(size.width * 0.5, -18);
+    final p2 = Offset(size.width - 24, size.height - 20);
 
     // Full muted horizon path
     final trackPath = Path()
@@ -594,14 +597,53 @@ class _HorizonArcClockPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // 6-stop circular day-night horizon: after Isha ends, dot advances from Isha (0.80) toward Fajr (1.00)
+    // Left sunrise sun icon (t = 0.0)
+    final sunIconPos = Offset(p0.dx - 11, p0.dy + 4);
+    final sunIconPaint = Paint()
+      ..color = const Color(0xFFF3C86A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawCircle(sunIconPos, 4.0, sunIconPaint);
+    for (var a = 0; a < 8; a++) {
+      final rad = (a * math.pi) / 4;
+      canvas.drawLine(
+        Offset(
+          sunIconPos.dx + math.cos(rad) * 5.6,
+          sunIconPos.dy + math.sin(rad) * 5.6,
+        ),
+        Offset(
+          sunIconPos.dx + math.cos(rad) * 7.6,
+          sunIconPos.dy + math.sin(rad) * 7.6,
+        ),
+        sunIconPaint,
+      );
+    }
+
+    // Right crescent moon icon (t = 1.0)
+    final moonPos = Offset(p2.dx + 11, p2.dy + 4);
+    canvas.saveLayer(
+      Rect.fromCircle(center: moonPos, radius: 9),
+      Paint(),
+    );
+    canvas.drawCircle(
+      moonPos,
+      5.8,
+      Paint()..color = const Color(0xFFF3C86A),
+    );
+    canvas.drawCircle(
+      Offset(moonPos.dx - 2.6, moonPos.dy - 1.8),
+      4.8,
+      Paint()..blendMode = BlendMode.clear,
+    );
+    canvas.restore();
+
+    // 5 prayer stops matching user's horizon arc sketch (Fajr, Dhuhr, Asr at top peak, Maghrib, Isha)
     const stops = [
-      (t: 0.00, key: 'fajr_start', label: 'Fajr', dyOffset: 14.0),
-      (t: 0.20, key: 'dhuhr', label: 'Dhuhr', dyOffset: -16.0),
-      (t: 0.40, key: 'asr', label: 'Asr', dyOffset: -16.0),
-      (t: 0.60, key: 'maghrib', label: 'Maghrib', dyOffset: -16.0),
-      (t: 0.80, key: 'isha', label: 'Isha', dyOffset: -16.0),
-      (t: 1.00, key: 'fajr', label: 'Fajr', dyOffset: 14.0),
+      (t: 0.12, key: 'fajr', label: 'Fajr', dxShift: -12.0, dyOffset: 10.0),
+      (t: 0.31, key: 'dhuhr', label: 'Dhuhr', dxShift: -6.0, dyOffset: -15.0),
+      (t: 0.50, key: 'asr', label: 'Asr', dxShift: 0.0, dyOffset: -16.0),
+      (t: 0.69, key: 'maghrib', label: 'Maghrib', dxShift: 6.0, dyOffset: -15.0),
+      (t: 0.88, key: 'isha', label: 'Isha', dxShift: 12.0, dyOffset: 10.0),
     ];
 
     for (final s in stops) {
@@ -634,11 +676,14 @@ class _HorizonArcClockPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(pt.dx - tp.width / 2, pt.dy + s.dyOffset - 5));
+      tp.paint(
+        canvas,
+        Offset(pt.dx - tp.width / 2 + s.dxShift, pt.dy + s.dyOffset - 5),
+      );
     }
 
     // Glowing live solar dot along the horizon arc
-    final sunPt = _pointOnQuad(p0, p1, p2, progress.clamp(0.03, 0.97));
+    final sunPt = _pointOnQuad(p0, p1, p2, progress.clamp(0.02, 0.98));
     canvas.drawCircle(
       sunPt,
       11 + pulse * 3.5,

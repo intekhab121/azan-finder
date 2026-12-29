@@ -84,6 +84,22 @@ class _SuperAdminDashboardState extends ConsumerState<SuperAdminDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(appSessionProvider).user;
+    if (user?.role != UserRole.superAdmin) {
+      return Scaffold(
+        backgroundColor: AppColors.canvas,
+        appBar: AppBar(title: const Text('Super Admin Console')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Super Admin privileges are required to view this console.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
     final repo = ref.watch(repositoryProvider);
 
     return Scaffold(

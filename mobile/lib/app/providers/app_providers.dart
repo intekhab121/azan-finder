@@ -770,6 +770,31 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
     state = state.copyWith(clearUser: true, isGuestBrowsing: false);
     await refresh();
   }
+
+  Future<void> deleteAccount() async {
+    await _repo.deleteAccount();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('offline_user_json');
+      await prefs.remove('offline_followed_masjids_json');
+      await prefs.remove('offline_active_masjid_json');
+      await prefs.remove('offline_active_settings_json');
+    } catch (_) {}
+    await _scheduler.syncActiveMosqueSchedule(
+      activeMasjid: null,
+      settings: const ActivePrayerSettings(uid: ''),
+      notificationPrefs: const NotificationPreferences(
+        prayerRemindersEnabled: false,
+      ),
+    );
+    state = state.copyWith(
+      clearUser: true,
+      clearActiveMasjid: true,
+      followedMasjids: const [],
+      isGuestBrowsing: false,
+    );
+    await refresh();
+  }
 }
 
 final homeHadithProvider = FutureProvider<Hadith?>((ref) async {

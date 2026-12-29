@@ -672,28 +672,133 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'About App',
+                  'Privacy & App Info',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
-                const Card(
-                  child: ListTile(
-                    leading: Icon(
-                      Icons.mosque_outlined,
-                      color: AppColors.primarySage,
-                    ),
-                    title: Text(
-                      'Smart Masjid Network',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text('Find • Follow • Stay Connected'),
-                    trailing: Text(
-                      'v1.0.0',
-                      style: TextStyle(
-                        color: AppColors.primarySage,
-                        fontWeight: FontWeight.w600,
+                Card(
+                  child: Column(
+                    children: [
+                      const ListTile(
+                        leading: Icon(
+                          Icons.mosque_outlined,
+                          color: AppColors.primarySage,
+                        ),
+                        title: Text(
+                          'Smart Masjid Network',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text('Find • Follow • Stay Connected'),
+                        trailing: Text(
+                          'v1.0.0',
+                          style: TextStyle(
+                            color: AppColors.primarySage,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
-                    ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(
+                          Icons.privacy_tip_outlined,
+                          color: AppColors.primarySage,
+                        ),
+                        title: const Text('Privacy Policy & DPDP Rights'),
+                        subtitle: const Text(
+                          'Data purpose, retention & grievance contact',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => showDialog<void>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Privacy & DPDP Notice'),
+                            content: const SingleChildScrollView(
+                              child: Text(
+                                'Data Collected:\n'
+                                '• Account: Name, Email & optional Profile Photo.\n'
+                                '• Location: City/GPS coordinates only to find nearby Masjids & Qibla.\n'
+                                '• Admin Contact: Mosque applicant phone numbers are hidden from public users.\n\n'
+                                'Retention & Security:\n'
+                                '• Community notices & media auto-delete after 15 days.\n'
+                                '• Reports auto-expire after 7 days.\n\n'
+                                'Your Rights (India DPDP Act 2023):\n'
+                                '• Right to access/correct your profile anytime.\n'
+                                '• Right to withdraw consent & erase your account permanently from Profile.\n'
+                                '• Grievance Officer: intekhabkhan111996@gmail.com',
+                                style: TextStyle(fontSize: 13, height: 1.45),
+                              ),
+                            ),
+                            actions: [
+                              FilledButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('Close'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (user != null) ...[
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(
+                            Icons.delete_forever_outlined,
+                            color: AppColors.unlistedRed,
+                          ),
+                          title: const Text(
+                            'Delete My Account',
+                            style: TextStyle(
+                              color: AppColors.unlistedRed,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Permanently erase your profile, bookmarks & login',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          onTap: () async {
+                            final confirmed = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Delete Account Permanently?'),
+                                content: const Text(
+                                  'This will permanently erase your account, profile photo, followed mosques, likes, comments, and Quran bookmarks. This cannot be undone.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: AppColors.unlistedRed,
+                                    ),
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('Delete Permanently'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirmed == true && context.mounted) {
+                              try {
+                                await ref
+                                    .read(appSessionProvider.notifier)
+                                    .deleteAccount();
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: AppColors.unlistedRed,
+                                      content: Text(ErrorFormatter.friendly(e)),
+                                    ),
+                                  );
+                                }
+                              }
+                            }
+                          },
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 if (user != null) ...[

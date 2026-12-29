@@ -20,6 +20,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   bool _isRegister = false;
   bool _obscurePassword = true;
   bool _busy = false;
+  int _failedAttempts = 0;
+  DateTime? _lockoutUntil;
   String? _error;
   String? _info;
 
@@ -32,6 +34,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> _submit() async {
+    if (_lockoutUntil != null && DateTime.now().isBefore(_lockoutUntil!)) {
+      final secs = _lockoutUntil!.difference(DateTime.now()).inSeconds + 1;
+      setState(
+        () => _error =
+            'Too many failed attempts. Please wait ${secs}s before trying again.',
+      );
+      return;
+    }
     final email = ErrorFormatter.normalizeEmail(_emailCtrl.text);
     final pass = _passCtrl.text;
     if (!ErrorFormatter.isValidEmail(email)) {
@@ -65,6 +75,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       } else {
         await notifier.signIn(email, pass);
       }
+      _failedAttempts = 0;
+      _lockoutUntil = null;
     } on EmailConfirmationRequiredException catch (e) {
       if (mounted) {
         setState(() {
@@ -72,6 +84,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         });
       }
     } catch (e) {
+      _failedAttempts++;
+      if (_failedAttempts >= 8) {
+        _lockoutUntil = DateTime.now().add(const Duration(seconds: 120));
+      } else if (_failedAttempts >= 5) {
+        _lockoutUntil = DateTime.now().add(const Duration(seconds: 30));
+      }
       if (mounted) {
         setState(() {
           _error = ErrorFormatter.friendly(e);
@@ -378,6 +396,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               color: AppColors.primarySage,
                               fontWeight: FontWeight.w600,
                             ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'By continuing, you consent to Azan Finder storing your name, email, and chosen location strictly for Masjid alerts and community updates (DPDP Act compliant; delete your account anytime in Profile).',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                            height: 1.35,
                           ),
                         ),
                       ],

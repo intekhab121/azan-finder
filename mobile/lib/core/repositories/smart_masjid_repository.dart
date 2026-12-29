@@ -31,6 +31,7 @@ abstract class SmartMasjidRepository {
   Future<AppUser> registerWithEmail(String name, String email, String password);
   Future<void> resendConfirmationEmail(String email);
   Future<void> signOut();
+  Future<void> deleteAccount();
   Future<void> updateUserPreferences({
     String? preferredLanguage,
     String? timeFormat,
