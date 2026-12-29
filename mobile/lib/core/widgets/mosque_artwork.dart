@@ -406,7 +406,7 @@ class _PrayerHorizonClockCardState extends State<PrayerHorizonClockCard>
         child: Column(
           children: [
             SizedBox(
-              height: 142,
+              height: 158,
               width: double.infinity,
               child: AnimatedBuilder(
                 animation: _pulseCtrl,
@@ -563,9 +563,9 @@ class _HorizonArcClockPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p0 = Offset(24, size.height - 20);
-    final p1 = Offset(size.width * 0.5, -18);
-    final p2 = Offset(size.width - 24, size.height - 20);
+    final p0 = Offset(26, size.height - 20);
+    final p1 = Offset(size.width * 0.5, 4);
+    final p2 = Offset(size.width - 26, size.height - 20);
 
     // Full muted horizon path
     final trackPath = Path()
@@ -576,7 +576,7 @@ class _HorizonArcClockPainter extends CustomPainter {
       Paint()
         ..color = Colors.white.withValues(alpha: 0.18)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
+        ..strokeWidth = 2.2,
     );
 
     // Lit golden segment up to `progress`
@@ -593,12 +593,12 @@ class _HorizonArcClockPainter extends CustomPainter {
       Paint()
         ..color = const Color(0xFFE8A83E)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6
+        ..strokeWidth = 2.8
         ..strokeCap = StrokeCap.round,
     );
 
     // Left sunrise sun icon (t = 0.0)
-    final sunIconPos = Offset(p0.dx - 11, p0.dy + 4);
+    final sunIconPos = Offset(p0.dx - 11, p0.dy + 5);
     final sunIconPaint = Paint()
       ..color = const Color(0xFFF3C86A)
       ..style = PaintingStyle.stroke
@@ -620,7 +620,7 @@ class _HorizonArcClockPainter extends CustomPainter {
     }
 
     // Right crescent moon icon (t = 1.0)
-    final moonPos = Offset(p2.dx + 11, p2.dy + 4);
+    final moonPos = Offset(p2.dx + 11, p2.dy + 5);
     canvas.saveLayer(
       Rect.fromCircle(center: moonPos, radius: 9),
       Paint(),
@@ -637,13 +637,13 @@ class _HorizonArcClockPainter extends CustomPainter {
     );
     canvas.restore();
 
-    // 5 prayer stops matching user's horizon arc sketch (Fajr, Dhuhr, Asr at top peak, Maghrib, Isha)
+    // 5 larger prayer stops placed cleanly ABOVE the arc & glowing ball (no overlap)
     const stops = [
-      (t: 0.12, key: 'fajr', label: 'Fajr', dxShift: -12.0, dyOffset: 10.0),
-      (t: 0.31, key: 'dhuhr', label: 'Dhuhr', dxShift: -6.0, dyOffset: -15.0),
-      (t: 0.50, key: 'asr', label: 'Asr', dxShift: 0.0, dyOffset: -16.0),
-      (t: 0.69, key: 'maghrib', label: 'Maghrib', dxShift: 6.0, dyOffset: -15.0),
-      (t: 0.88, key: 'isha', label: 'Isha', dxShift: 12.0, dyOffset: 10.0),
+      (t: 0.12, key: 'fajr', label: 'Fajr', dxShift: -12.0, dyOffset: -24.0),
+      (t: 0.31, key: 'dhuhr', label: 'Dhuhr', dxShift: -6.0, dyOffset: -22.0),
+      (t: 0.50, key: 'asr', label: 'Asr', dxShift: 0.0, dyOffset: -22.0),
+      (t: 0.69, key: 'maghrib', label: 'Maghrib', dxShift: 6.0, dyOffset: -22.0),
+      (t: 0.88, key: 'isha', label: 'Isha', dxShift: 12.0, dyOffset: -24.0),
     ];
 
     for (final s in stops) {
@@ -653,7 +653,7 @@ class _HorizonArcClockPainter extends CustomPainter {
           (s.key == 'dhuhr' && activePrayerKey == 'jumuah');
       canvas.drawCircle(
         pt,
-        isUpcoming ? 4.4 : 3.4,
+        isUpcoming ? 4.6 : 3.6,
         Paint()
           ..color = isUpcoming
               ? const Color(0xFFF7D47A)
@@ -668,17 +668,17 @@ class _HorizonArcClockPainter extends CustomPainter {
             color: isUpcoming
                 ? const Color(0xFFF7DF97)
                 : reached
-                    ? const Color(0xFFE7EFEA)
-                    : Colors.white.withValues(alpha: 0.48),
-            fontSize: isUpcoming ? 11 : 10,
-            fontWeight: isUpcoming ? FontWeight.w800 : FontWeight.w600,
+                    ? const Color(0xFFEBF3EE)
+                    : Colors.white.withValues(alpha: 0.64),
+            fontSize: isUpcoming ? 14.0 : 12.5,
+            fontWeight: isUpcoming ? FontWeight.w800 : FontWeight.w700,
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(
         canvas,
-        Offset(pt.dx - tp.width / 2 + s.dxShift, pt.dy + s.dyOffset - 5),
+        Offset(pt.dx - tp.width / 2 + s.dxShift, pt.dy + s.dyOffset),
       );
     }
 

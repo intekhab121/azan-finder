@@ -28,11 +28,51 @@ class MainActivity : FlutterActivity() {
     private val pdfChannel = "com.smartmasjid/pdf_renderer"
     private val soundChannel = "com.smartmasjid/tasbih_sound"
     private val alarmChannel = "com.smartmasjid/prayer_alarm"
+    private val shareChannel = "com.smartmasjid/share"
+    private var shareMethodChannel: MethodChannel? = null
+    private var pendingShareLink: String? = null
     private var tickSamples: ShortArray? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = intent.dataString
+        if (!link.isNullOrBlank()) {
+            pendingShareLink = link
+            shareMethodChannel?.invokeMethod("onDeepLink", link)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         PrayerAlarmReceiver.ensureChannels(applicationContext)
+        intent?.dataString?.let { if (it.isNotBlank()) pendingShareLink = it }
+
+        shareMethodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, shareChannel)
+        shareMethodChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "shareText" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val subject = call.argument<String>("subject") ?: "Azan Finder Notice"
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    val chooser = Intent.createChooser(sendIntent, "Share via")
+                    startActivity(chooser)
+                    result.success(true)
+                }
+
+                "getInitialShareLink" -> {
+                    val link = pendingShareLink
+                    pendingShareLink = null
+                    result.success(link)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pdfChannel)
             .setMethodCallHandler { call, result ->

@@ -300,17 +300,25 @@ class RichAnnouncementCard extends StatelessWidget {
                         foregroundColor: AppColors.primarySage,
                       ),
                       onPressed: () async {
-                        await Clipboard.setData(
-                          ClipboardData(
-                            text: '${post.sourceName}\n$displayText',
-                          ),
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Announcement copied to share.'),
-                            ),
-                          );
+                        final shareUrl =
+                            'https://oyiynwldxbtvjvrddpuo.supabase.co/functions/v1/share-post?id=${Uri.encodeComponent(post.announcementId)}';
+                        final shareText =
+                            '${post.sourceName}\n\n$displayText\n\nOpen in Azan Finder:\n$shareUrl';
+                        try {
+                          const channel = MethodChannel('com.smartmasjid/share');
+                          await channel.invokeMethod('shareText', {
+                            'subject': '${post.sourceName} — Azan Finder',
+                            'text': shareText,
+                          });
+                        } catch (_) {
+                          await Clipboard.setData(ClipboardData(text: shareText));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Share link copied to clipboard.'),
+                              ),
+                            );
+                          }
                         }
                       },
                       icon: const Icon(Icons.share_outlined, size: 17),

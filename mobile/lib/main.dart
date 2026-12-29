@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -6,6 +8,7 @@ import 'app/l10n/app_localizations.dart';
 import 'app/providers/app_providers.dart';
 import 'app/theme/app_theme.dart';
 import 'core/config/supabase_config.dart';
+import 'core/widgets/announcement_feed_widgets.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/community/community_screen.dart';
 import 'features/home/home_screen.dart';
@@ -69,15 +72,59 @@ class SmartMasjidNetworkApp extends ConsumerWidget {
   }
 }
 
-class MainNavigationShell extends StatefulWidget {
+class MainNavigationShell extends ConsumerStatefulWidget {
   const MainNavigationShell({super.key});
 
   @override
-  State<MainNavigationShell> createState() => _MainNavigationShellState();
+  ConsumerState<MainNavigationShell> createState() =>
+      _MainNavigationShellState();
 }
 
-class _MainNavigationShellState extends State<MainNavigationShell> {
+class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
+  static const _shareChannel = MethodChannel('com.smartmasjid/share');
   int _tabIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _shareChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onDeepLink' && call.arguments is String) {
+        await _handleSharedLink(call.arguments as String);
+      }
+    });
+    unawaited(_checkInitialShareLink());
+  }
+
+  Future<void> _checkInitialShareLink() async {
+    try {
+      final link =
+          await _shareChannel.invokeMethod<String>('getInitialShareLink');
+      if (link != null && link.isNotEmpty) {
+        await _handleSharedLink(link);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleSharedLink(String rawLink) async {
+    final uri = Uri.tryParse(rawLink.trim());
+    if (uri == null || !mounted) return;
+    String? postId = uri.queryParameters['id'];
+    if ((postId == null || postId.isEmpty) && uri.pathSegments.isNotEmpty) {
+      postId = uri.pathSegments.last;
+    }
+    if (postId == null || postId.isEmpty) return;
+
+    setState(() => _tabIndex = 2);
+    try {
+      final feed = await ref
+          .read(repositoryProvider)
+          .getAnnouncementsFeed(limit: 50);
+      final match = feed.where((a) => a.announcementId == postId).firstOrNull;
+      if (match != null && mounted) {
+        showAnnouncementDetailDialog(context, match);
+      }
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
