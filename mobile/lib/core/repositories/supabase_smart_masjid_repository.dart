@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../config/maps_config.dart';
 import '../models/domain_models.dart';
+import '../services/media_compression_service.dart';
 import '../utils/dedup_engine.dart';
 import '../utils/error_formatter.dart';
 import '../utils/geo_utils.dart';
@@ -238,9 +239,97 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       resolvedMime = 'audio/mp4';
     }
     if (lower.endsWith('.ogg')) resolvedMime = 'audio/ogg';
+    if (lower.endsWith('.mp4')) resolvedMime = 'video/mp4';
+    if (lower.endsWith('.pdf')) resolvedMime = 'application/pdf';
+
+    var payload = bytes;
+    final isImage = resolvedMime.startsWith('image/');
+    if (isImage) {
+      payload = await MediaCompressionService.compressImageBytes(
+        bytes,
+        isPng: resolvedMime == 'image/png',
+      );
+    }
+
+    // 1. Primary Large Cloud Storage: Cloudinary signed direct upload via Edge Function
+    final resourceType = isImage
+        ? 'image'
+        : (resolvedMime.startsWith('video/') || resolvedMime.startsWith('audio/'))
+            ? 'video'
+            : 'raw';
+    final normalizedPath = path.replaceAll('\\', '/');
+    final slashIdx = normalizedPath.lastIndexOf('/');
+    final subDir = slashIdx > 0 ? normalizedPath.substring(0, slashIdx) : '';
+    final fileName = slashIdx >= 0
+        ? normalizedPath.substring(slashIdx + 1)
+        : normalizedPath;
+    final publicIdBase = fileName.contains('.')
+        ? fileName.substring(0, fileName.lastIndexOf('.'))
+        : fileName;
+    final folder = subDir.isNotEmpty
+        ? 'azan_finder/$bucket/$subDir'
+        : 'azan_finder/$bucket';
+
+    try {
+      final signRes = await _client.functions.invoke(
+        'cloudinary-sign',
+        body: {
+          'folder': folder,
+          'publicId': '${publicIdBase}_${_uuid.v4().substring(0, 6)}',
+          'resourceType': resourceType,
+        },
+      );
+      final rawSign = signRes.data;
+      final Map<String, dynamic>? signData = rawSign is Map
+          ? Map<String, dynamic>.from(rawSign)
+          : (rawSign is String
+              ? Map<String, dynamic>.from(jsonDecode(rawSign) as Map)
+              : null);
+      if (signRes.status == 200 &&
+          signData != null &&
+          signData['configured'] == true &&
+          signData['uploadUrl'] != null) {
+        final req = http.MultipartRequest(
+          'POST',
+          Uri.parse(signData['uploadUrl'] as String),
+        )
+          ..fields['api_key'] = '${signData['apiKey']}'
+          ..fields['timestamp'] = '${signData['timestamp']}'
+          ..fields['signature'] = '${signData['signature']}'
+          ..fields['folder'] = '${signData['folder']}'
+          ..fields['public_id'] = '${signData['publicId']}'
+          ..files.add(
+            http.MultipartFile.fromBytes(
+              'file',
+              payload,
+              filename: fileName.isEmpty ? 'upload.bin' : fileName,
+            ),
+          );
+        final streamed = await req.send().timeout(
+              Duration(seconds: resourceType == 'video' ? 120 : 60),
+            );
+        final bodyStr = await streamed.stream.bytesToString();
+        if (streamed.statusCode == 200 || streamed.statusCode == 201) {
+          final parsed = jsonDecode(bodyStr) as Map<String, dynamic>;
+          final secureUrl = (parsed['secure_url'] ?? parsed['url'] ?? '')
+              .toString()
+              .trim();
+          if (secureUrl.isNotEmpty) {
+            return secureUrl;
+          }
+        }
+        throw StateError('Cloud media upload failed (${streamed.statusCode}).');
+      }
+    } on FunctionException catch (e) {
+      // Only fall back to Supabase Storage when Cloudinary secrets aren't configured yet (503)
+      if (e.status != 503) {
+        rethrow;
+      }
+    }
+
     await _client.storage.from(bucket).uploadBinary(
           path,
-          bytes,
+          payload,
           fileOptions: FileOptions(contentType: resolvedMime, upsert: false),
         );
     return _client.storage.from(bucket).getPublicUrl(path);

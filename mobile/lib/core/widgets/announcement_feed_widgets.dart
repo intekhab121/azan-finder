@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../models/domain_models.dart';
+import '../services/media_compression_service.dart';
 import '../utils/error_formatter.dart';
 import 'status_badges.dart';
 
@@ -834,7 +835,14 @@ Future<bool> showPublishNoticeSheet({
                             mediaUrls.addAll(photoUrls);
                           }
                           if (attachedVideo != null) {
-                            final bytes = await attachedVideo!.readAsBytes();
+                            setLocal(
+                              () => progressText =
+                                  'Compressing notice video...',
+                            );
+                            final bytes =
+                                await MediaCompressionService.compressVideoFile(
+                              attachedVideo!.path,
+                            );
                             final mb =
                                 (bytes.length / 1048576).toStringAsFixed(1);
                             setLocal(
