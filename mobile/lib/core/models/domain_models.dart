@@ -487,6 +487,9 @@ class Announcement {
   final List<String> mediaUrls;
   final bool isImportantPush;
   final DateTime createdAt;
+  final int likeCount;
+  final int commentCount;
+  final bool isLikedByMe;
 
   const Announcement({
     required this.announcementId,
@@ -501,7 +504,34 @@ class Announcement {
     this.mediaUrls = const [],
     this.isImportantPush = false,
     required this.createdAt,
+    this.likeCount = 0,
+    this.commentCount = 0,
+    this.isLikedByMe = false,
   });
+
+  Announcement copyWith({
+    int? likeCount,
+    int? commentCount,
+    bool? isLikedByMe,
+  }) {
+    return Announcement(
+      announcementId: announcementId,
+      sourceType: sourceType,
+      sourceId: sourceId,
+      sourceName: sourceName,
+      sourceAvatarUrl: sourceAvatarUrl,
+      authorUid: authorUid,
+      category: category,
+      title: title,
+      description: description,
+      mediaUrls: mediaUrls,
+      isImportantPush: isImportantPush,
+      createdAt: createdAt,
+      likeCount: likeCount ?? this.likeCount,
+      commentCount: commentCount ?? this.commentCount,
+      isLikedByMe: isLikedByMe ?? this.isLikedByMe,
+    );
+  }
 
   factory Announcement.fromMap(Map<String, dynamic> map) {
     final createdMs = (map['createdAtMs'] as num?)?.toInt() ??
@@ -519,6 +549,47 @@ class Announcement {
       mediaUrls: (map['mediaUrls'] as List?)?.cast<String>() ?? const [],
       isImportantPush: map['isImportantPush'] as bool? ?? false,
       createdAt: DateTime.fromMillisecondsSinceEpoch(createdMs),
+      likeCount: (map['likeCount'] as num?)?.toInt() ?? 0,
+      commentCount: (map['commentCount'] as num?)?.toInt() ?? 0,
+      isLikedByMe: map['isLikedByMe'] as bool? ?? false,
+    );
+  }
+}
+
+class AnnouncementComment {
+  final String commentId;
+  final String announcementId;
+  final String uid;
+  final String authorName;
+  final String? authorAvatarUrl;
+  final String body;
+  final DateTime createdAt;
+
+  const AnnouncementComment({
+    required this.commentId,
+    required this.announcementId,
+    required this.uid,
+    required this.authorName,
+    this.authorAvatarUrl,
+    required this.body,
+    required this.createdAt,
+  });
+
+  factory AnnouncementComment.fromMap(Map<String, dynamic> map) {
+    final createdRaw = map['created_at'] ?? map['createdAt'];
+    final dt = createdRaw is int
+        ? DateTime.fromMillisecondsSinceEpoch(createdRaw)
+        : DateTime.tryParse(createdRaw?.toString() ?? '') ?? DateTime.now();
+    return AnnouncementComment(
+      commentId: (map['comment_id'] ?? map['commentId'] ?? '') as String,
+      announcementId:
+          (map['announcement_id'] ?? map['announcementId'] ?? '') as String,
+      uid: (map['uid'] ?? '') as String,
+      authorName: (map['author_name'] ?? map['authorName'] ?? 'Member') as String,
+      authorAvatarUrl:
+          (map['author_avatar_url'] ?? map['authorAvatarUrl']) as String?,
+      body: (map['body'] ?? '') as String,
+      createdAt: dt,
     );
   }
 }

@@ -343,21 +343,30 @@ class _PrayerHorizonClockCardState extends State<PrayerHorizonClockCard>
       return p.hour * 60 + p.minute;
     }
 
-    final stops = [
-      toMins(widget.timings.fajrJamaat),
-      toMins(widget.timings.dhuhrJamaat),
-      toMins(widget.timings.asrJamaat),
-      toMins(widget.timings.maghribJamaat),
-      toMins(widget.timings.ishaJamaat),
-    ];
+    final fajr = toMins(widget.timings.fajrJamaat);
+    final dhuhr = toMins(widget.timings.dhuhrJamaat);
+    final asr = toMins(widget.timings.asrJamaat);
+    final maghrib = toMins(widget.timings.maghribJamaat);
+    final isha = toMins(widget.timings.ishaJamaat);
+    final stops = [fajr, dhuhr, asr, maghrib, isha];
 
-    if (nowMins <= stops.first) return 0.04;
-    if (nowMins >= stops.last) return 0.96;
+    // 6-stop circular horizon: Fajr(0.0) -> Dhuhr(0.2) -> Asr(0.4) -> Maghrib(0.6) -> Isha(0.8) -> Next Fajr(1.0)
+    // After Isha ends or before Fajr, dot leaves Isha (0.80) and moves smoothly toward Fajr (1.00).
+    if (nowMins < fajr) {
+      final nightSpan = math.max(1, (1440 - isha) + fajr);
+      final elapsed = (1440 - isha) + nowMins;
+      return (0.80 + (elapsed / nightSpan) * 0.20).clamp(0.81, 0.99);
+    }
+    if (nowMins >= isha) {
+      final nightSpan = math.max(1, (1440 - isha) + fajr);
+      final elapsed = nowMins - isha;
+      return (0.80 + (elapsed / nightSpan) * 0.20).clamp(0.80, 0.99);
+    }
     for (var i = 0; i < stops.length - 1; i++) {
       if (nowMins >= stops[i] && nowMins <= stops[i + 1]) {
         final span = math.max(1, stops[i + 1] - stops[i]);
         final frac = (nowMins - stops[i]) / span;
-        return (i * 0.25) + frac * 0.25;
+        return (i * 0.20) + frac * 0.20;
       }
     }
     return 0.5;
@@ -585,13 +594,14 @@ class _HorizonArcClockPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // Draw all 5 prayer stops cleanly along the arc (never colliding with center countdown)
+    // 6-stop circular day-night horizon: after Isha ends, dot advances from Isha (0.80) toward Fajr (1.00)
     const stops = [
-      (t: 0.0, key: 'fajr', label: 'Fajr', dyOffset: 14.0),
-      (t: 0.25, key: 'dhuhr', label: 'Dhuhr', dyOffset: -16.0),
-      (t: 0.50, key: 'asr', label: 'Asr', dyOffset: -16.0),
-      (t: 0.75, key: 'maghrib', label: 'Maghrib', dyOffset: -16.0),
-      (t: 1.0, key: 'isha', label: 'Isha', dyOffset: 14.0),
+      (t: 0.00, key: 'fajr_start', label: 'Fajr', dyOffset: 14.0),
+      (t: 0.20, key: 'dhuhr', label: 'Dhuhr', dyOffset: -16.0),
+      (t: 0.40, key: 'asr', label: 'Asr', dyOffset: -16.0),
+      (t: 0.60, key: 'maghrib', label: 'Maghrib', dyOffset: -16.0),
+      (t: 0.80, key: 'isha', label: 'Isha', dyOffset: -16.0),
+      (t: 1.00, key: 'fajr', label: 'Fajr', dyOffset: 14.0),
     ];
 
     for (final s in stops) {

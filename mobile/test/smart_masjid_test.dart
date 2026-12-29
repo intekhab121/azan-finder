@@ -12,7 +12,9 @@ import 'package:smart_masjid_network/core/repositories/local_test_repository.dar
 import 'package:smart_masjid_network/core/services/prayer_notification_scheduler.dart';
 import 'package:smart_masjid_network/core/utils/error_formatter.dart' as app_err;
 import 'package:smart_masjid_network/core/widgets/announcement_feed_widgets.dart';
+import 'package:smart_masjid_network/features/community/community_screen.dart';
 import 'package:smart_masjid_network/features/hadith/hadith_books_screen.dart';
+import 'package:smart_masjid_network/features/home/home_screen.dart';
 import 'package:smart_masjid_network/features/masjid/masjid_detail_screen.dart';
 import 'package:smart_masjid_network/features/masjid/mosque_admin_dashboard.dart';
 import 'package:smart_masjid_network/features/organizations/organization_detail_screen.dart';
@@ -1049,6 +1051,124 @@ void main() {
         expect(find.textContaining('Islamic Festivals'), findsOneWidget);
         expect(find.text('Eid al-Fitr'), findsOneWidget);
         expect(find.text('1st Ramadan'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Latest fixes: post likes/comments, Home Set Fullscreen Alarm shortcut, and verified-only Community pencil FAB',
+      (tester) async {
+        final testScheduler = PrayerNotificationScheduler(
+          RecordingNotificationDriver(),
+        );
+        final repo = LocalSmartMasjidRepository()
+          ..switchActiveUserForTesting('u_mosque_admin');
+
+        final post = await repo.publishAnnouncement(
+          sourceType: 'masjid',
+          sourceId: 'm_lal_1',
+          category: 'community',
+          title: '',
+          description: 'Jumuah bayaan at 1:15 PM today.',
+        );
+        expect(post.likeCount, 0);
+        expect(post.commentCount, 0);
+        expect(post.isLikedByMe, isFalse);
+
+        final likedNow = await repo.toggleAnnouncementLike(post.announcementId);
+        expect(likedNow, isTrue);
+        final feedAfterLike = await repo.getAnnouncementsFeed();
+        final postAfterLike = feedAfterLike.firstWhere(
+          (a) => a.announcementId == post.announcementId,
+        );
+        expect(postAfterLike.likeCount, 1);
+        expect(postAfterLike.isLikedByMe, isTrue);
+
+        final unlikedNow = await repo.toggleAnnouncementLike(post.announcementId);
+        expect(unlikedNow, isFalse);
+        final feedAfterUnlike = await repo.getAnnouncementsFeed();
+        final postAfterUnlike = feedAfterUnlike.firstWhere(
+          (a) => a.announcementId == post.announcementId,
+        );
+        expect(postAfterUnlike.likeCount, 0);
+        expect(postAfterUnlike.isLikedByMe, isFalse);
+
+        await repo.addAnnouncementComment(
+          announcementId: post.announcementId,
+          body: 'JazakAllah Khair!',
+        );
+        final comments = await repo.getAnnouncementComments(post.announcementId);
+        expect(comments.length, 1);
+        expect(comments.first.body, 'JazakAllah Khair!');
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: HomeScreen(
+                onOpenCommunity: () {},
+                onOpenProfile: () {},
+                onOpenSettings: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.scrollUntilVisible(
+          find.text('Set Fullscreen Alarm'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Set Fullscreen Alarm'), findsOneWidget);
+
+        // Verified mosque admin sees pencil FAB + Like/Comment/Share buttons in CommunityScreen
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(repo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const CommunityScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(FloatingActionButton), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Share'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Share'), findsWidgets);
+
+        // Normal user without verified Masjid/Org does NOT see pencil FAB
+        final normalRepo = LocalSmartMasjidRepository()
+          ..switchActiveUserForTesting('u_namazi');
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              repositoryProvider.overrideWithValue(normalRepo),
+              notificationSchedulerProvider.overrideWithValue(testScheduler),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const CommunityScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(FloatingActionButton), findsNothing);
       },
     );
   });

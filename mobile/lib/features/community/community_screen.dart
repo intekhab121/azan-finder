@@ -24,6 +24,28 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
   String _tab = 'all'; // 'all' | 'masjids' | 'foundations'
   final _searchCtrl = TextEditingController();
   int _reloadSeed = 0;
+  String? _checkedUid;
+  bool _hasVerifiedSource = false;
+
+  void _ensureVerifiedSourceChecked(String uid, UserRole? role) {
+    if (_checkedUid == uid) return;
+    _checkedUid = uid;
+    if (uid.isEmpty || role == null || role == UserRole.user) {
+      _hasVerifiedSource = false;
+      return;
+    }
+    final repo = ref.read(repositoryProvider);
+    Future.wait([
+      repo.getManagedMasjids(uid),
+      repo.getManagedOrganizations(uid),
+    ]).then((res) {
+      final hasMasjid = (res[0] as List<Masjid>).any((m) => m.isVerified);
+      final hasOrg = (res[1] as List<Organization>).any((o) => o.isVerified);
+      if (mounted) {
+        setState(() => _hasVerifiedSource = hasMasjid || hasOrg);
+      }
+    }).catchError((_) {});
+  }
 
   @override
   void dispose() {
@@ -122,13 +144,19 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
   Widget build(BuildContext context) {
     final repo = ref.watch(repositoryProvider);
     final session = ref.watch(appSessionProvider);
+    final uploadState = ref.watch(noticeUploadProvider);
     final uid = session.user?.uid ?? '';
-    final canCompose =
-        session.user != null && session.user!.role != UserRole.user;
+    _ensureVerifiedSourceChecked(uid, session.user?.role);
+
+    ref.listen<NoticeUploadState>(noticeUploadProvider, (prev, next) {
+      if (prev != null && next.completedVersion > prev.completedVersion) {
+        if (mounted) setState(() => _reloadSeed++);
+      }
+    });
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      floatingActionButton: canCompose
+      floatingActionButton: _hasVerifiedSource
           ? FloatingActionButton(
               tooltip: 'Publish Notice',
               backgroundColor: AppColors.primarySage,
@@ -245,6 +273,101 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
               ],
             ),
           ),
+          if (uploadState.isUploading || uploadState.error != null)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: uploadState.error != null
+                    ? AppColors.unlistedBg
+                    : AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: uploadState.error != null
+                      ? AppColors.unlistedRed
+                      : AppColors.accentGold,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.primaryDeep.withValues(alpha: 0.08),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: uploadState.error != null
+                  ? Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          color: AppColors.unlistedRed,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            uploadState.error!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.unlistedRed,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => ref
+                              .read(noticeUploadProvider.notifier)
+                              .dismissError(),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.primarySage,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                uploadState.label,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primaryDeep,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${(uploadState.progress * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primarySage,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(
+                          value: uploadState.progress,
+                          minHeight: 5,
+                          backgroundColor: AppColors.softMintTint,
+                          color: AppColors.primarySage,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ],
+                    ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Row(
@@ -481,6 +604,33 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                                   },
                                   onReadMore: () =>
                                       showAnnouncementDetailDialog(context, p),
+                                  onLike: () async {
+                                    try {
+                                      await repo.toggleAnnouncementLike(
+                                        p.announcementId,
+                                      );
+                                      if (mounted) setState(() => _reloadSeed++);
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              ErrorFormatter.friendly(e),
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                                  onComment: () => showAnnouncementCommentsSheet(
+                                    context: context,
+                                    ref: ref,
+                                    post: p,
+                                    onCommentAdded: () {
+                                      if (mounted) setState(() => _reloadSeed++);
+                                    },
+                                  ),
                                   onReport: () async {
                                     try {
                                       await repo.submitReport(

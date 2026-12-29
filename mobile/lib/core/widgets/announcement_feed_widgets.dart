@@ -7,7 +7,6 @@ import 'package:video_player/video_player.dart';
 import '../../app/providers/app_providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../models/domain_models.dart';
-import '../services/media_compression_service.dart';
 import '../utils/error_formatter.dart';
 import 'status_badges.dart';
 
@@ -40,6 +39,8 @@ class RichAnnouncementCard extends StatelessWidget {
   final VoidCallback onReadMore;
   final VoidCallback onReport;
   final VoidCallback? onDelete;
+  final VoidCallback? onLike;
+  final VoidCallback? onComment;
 
   const RichAnnouncementCard({
     super.key,
@@ -48,6 +49,8 @@ class RichAnnouncementCard extends StatelessWidget {
     required this.onReadMore,
     required this.onReport,
     this.onDelete,
+    this.onLike,
+    this.onComment,
   });
 
   @override
@@ -226,25 +229,6 @@ class RichAnnouncementCard extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    IconButton(
-                      tooltip: 'Copy & Share',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.share_outlined, size: 18),
-                      onPressed: () async {
-                        await Clipboard.setData(
-                          ClipboardData(
-                            text: '${post.sourceName}\n$displayText',
-                          ),
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Announcement copied to share.'),
-                            ),
-                          );
-                        }
-                      },
-                    ),
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
@@ -262,6 +246,84 @@ class RichAnnouncementCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                const Divider(height: 1),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        foregroundColor: post.isLikedByMe
+                            ? AppColors.unlistedRed
+                            : AppColors.textSecondary,
+                      ),
+                      onPressed: onLike,
+                      icon: Icon(
+                        post.isLikedByMe
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        post.likeCount > 0 ? '${post.likeCount}' : 'Like',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        foregroundColor: AppColors.textSecondary,
+                      ),
+                      onPressed: onComment,
+                      icon: const Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 17,
+                      ),
+                      label: Text(
+                        post.commentCount > 0
+                            ? '${post.commentCount}'
+                            : 'Comment',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        foregroundColor: AppColors.primarySage,
+                      ),
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(
+                            text: '${post.sourceName}\n$displayText',
+                          ),
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Announcement copied to share.'),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.share_outlined, size: 17),
+                      label: const Text(
+                        'Share',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -269,6 +331,203 @@ class RichAnnouncementCard extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> showAnnouncementCommentsSheet({
+  required BuildContext context,
+  required WidgetRef ref,
+  required Announcement post,
+  VoidCallback? onCommentAdded,
+}) async {
+  final commentCtrl = TextEditingController();
+  var reload = 0;
+  var sending = false;
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModal) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          MediaQuery.of(ctx).viewInsets.bottom + 16,
+        ),
+        child: SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.56,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.forum_outlined,
+                    color: AppColors.primarySage,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Comments • ${post.sourceName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const Divider(height: 12),
+              Expanded(
+                child: FutureBuilder<List<AnnouncementComment>>(
+                  key: ValueKey('comments_$reload'),
+                  future: ref
+                      .read(repositoryProvider)
+                      .getAnnouncementComments(post.announcementId),
+                  builder: (_, snap) {
+                    if (snap.connectionState == ConnectionState.waiting) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final items = snap.data ?? const [];
+                    if (items.isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'No comments yet. Be the first to reply.',
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
+                      );
+                    }
+                    return ListView.separated(
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final c = items[idx];
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor: AppColors.softContainer,
+                              backgroundImage: (c.authorAvatarUrl != null &&
+                                      c.authorAvatarUrl!.isNotEmpty)
+                                  ? NetworkImage(c.authorAvatarUrl!)
+                                  : null,
+                              child: (c.authorAvatarUrl == null ||
+                                      c.authorAvatarUrl!.isEmpty)
+                                  ? const Icon(
+                                      Icons.person,
+                                      size: 16,
+                                      color: AppColors.primarySage,
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppColors.softMintTint,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      c.authorName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      c.body,
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: commentCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Write a respectful comment...',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppColors.primarySage,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: sending
+                        ? null
+                        : () async {
+                            final text = commentCtrl.text.trim();
+                            if (text.isEmpty) return;
+                            setModal(() => sending = true);
+                            try {
+                              await ref
+                                  .read(repositoryProvider)
+                                  .addAnnouncementComment(
+                                    announcementId: post.announcementId,
+                                    body: text,
+                                  );
+                              commentCtrl.clear();
+                              onCommentAdded?.call();
+                              setModal(() {
+                                sending = false;
+                                reload++;
+                              });
+                            } catch (e) {
+                              setModal(() => sending = false);
+                              if (ctx.mounted) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: AppColors.unlistedRed,
+                                    content: Text(ErrorFormatter.friendly(e)),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class AnnouncementMediaGallery extends StatefulWidget {
@@ -608,8 +867,6 @@ Future<bool> showPublishNoticeSheet({
   final noticeCtrl = TextEditingController();
   var category = sourceType == 'masjid' ? 'community' : 'educational';
   var important = sourceType == 'organization';
-  var publishing = false;
-  String? progressText;
   String? errorMsg;
   final attachedPhotos = <XFile>[];
   XFile? attachedVideo;
@@ -659,8 +916,7 @@ Future<bool> showPublishNoticeSheet({
                     child: Text('Important Notice'),
                   ),
                 ],
-                onChanged:
-                    publishing ? null : (v) => setLocal(() => category = v ?? category),
+                onChanged: (v) => setLocal(() => category = v ?? category),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -681,17 +937,15 @@ Future<bool> showPublishNoticeSheet({
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: publishing
-                          ? null
-                          : () async {
-                              final picks = await ImagePicker().pickMultiImage(
-                                maxWidth: 1080,
-                                imageQuality: 78,
-                              );
-                              if (picks.isNotEmpty) {
-                                setLocal(() => attachedPhotos.addAll(picks));
-                              }
-                            },
+                      onPressed: () async {
+                        final picks = await ImagePicker().pickMultiImage(
+                          maxWidth: 1080,
+                          imageQuality: 78,
+                        );
+                        if (picks.isNotEmpty) {
+                          setLocal(() => attachedPhotos.addAll(picks));
+                        }
+                      },
                       icon: const Icon(Icons.photo_library_outlined, size: 18),
                       label: Text(
                         attachedPhotos.isEmpty
@@ -703,28 +957,26 @@ Future<bool> showPublishNoticeSheet({
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: publishing
-                          ? null
-                          : () async {
-                              final vid = await ImagePicker().pickVideo(
-                                source: ImageSource.gallery,
-                                maxDuration: const Duration(minutes: 2),
-                              );
-                              if (vid != null) {
-                                final len = await vid.length();
-                                if (len > 45 * 1024 * 1024) {
-                                  setLocal(
-                                    () => errorMsg =
-                                        'Video is larger than 45 MB. Please select a shorter clip for faster upload.',
-                                  );
-                                  return;
-                                }
-                                setLocal(() {
-                                  attachedVideo = vid;
-                                  errorMsg = null;
-                                });
-                              }
-                            },
+                      onPressed: () async {
+                        final vid = await ImagePicker().pickVideo(
+                          source: ImageSource.gallery,
+                          maxDuration: const Duration(minutes: 2),
+                        );
+                        if (vid != null) {
+                          final len = await vid.length();
+                          if (len > 45 * 1024 * 1024) {
+                            setLocal(
+                              () => errorMsg =
+                                  'Video is larger than 45 MB. Please select a shorter clip for faster upload.',
+                            );
+                            return;
+                          }
+                          setLocal(() {
+                            attachedVideo = vid;
+                            errorMsg = null;
+                          });
+                        }
+                      },
                       icon: const Icon(Icons.videocam_outlined, size: 18),
                       label: Text(
                         attachedVideo == null ? 'Add Video' : 'Video Ready',
@@ -743,17 +995,14 @@ Future<bool> showPublishNoticeSheet({
                       for (var i = 0; i < attachedPhotos.length; i++)
                         InputChip(
                           label: Text('Photo ${i + 1}'),
-                          onDeleted: publishing
-                              ? null
-                              : () => setLocal(() => attachedPhotos.removeAt(i)),
+                          onDeleted: () =>
+                              setLocal(() => attachedPhotos.removeAt(i)),
                         ),
                       if (attachedVideo != null)
                         InputChip(
                           avatar: const Icon(Icons.videocam_rounded, size: 16),
                           label: Text(attachedVideo!.name),
-                          onDeleted: publishing
-                              ? null
-                              : () => setLocal(() => attachedVideo = null),
+                          onDeleted: () => setLocal(() => attachedVideo = null),
                         ),
                     ],
                   ),
@@ -762,28 +1011,8 @@ Future<bool> showPublishNoticeSheet({
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Send Important Push Notification'),
                 value: important,
-                onChanged: publishing
-                    ? null
-                    : (v) => setLocal(() => important = v ?? false),
+                onChanged: (v) => setLocal(() => important = v ?? false),
               ),
-              if (publishing && progressText != null) ...[
-                const SizedBox(height: 6),
-                LinearProgressIndicator(
-                  color: AppColors.primarySage,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  progressText!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.primaryDeep,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
               if (errorMsg != null) ...[
                 Text(
                   errorMsg!,
@@ -795,100 +1024,28 @@ Future<bool> showPublishNoticeSheet({
                 const SizedBox(height: 8),
               ],
               FilledButton(
-                onPressed: publishing
-                    ? null
-                    : () async {
-                        final msg = noticeCtrl.text.trim();
+                onPressed: () {
+                  final msg = noticeCtrl.text.trim();
                         if (msg.isEmpty) {
                           setLocal(
                             () => errorMsg = 'Please enter notice details.',
                           );
                           return;
                         }
-                        setLocal(() {
-                          publishing = true;
-                          errorMsg = null;
-                          progressText = 'Preparing notice...';
-                        });
-                        try {
-                          final repo = ref.read(repositoryProvider);
-                          final mediaUrls = <String>[];
-                          final ts = DateTime.now().millisecondsSinceEpoch;
-                          if (attachedPhotos.isNotEmpty) {
-                            final photoUrls = await Future.wait([
-                              for (var i = 0; i < attachedPhotos.length; i++)
-                                () async {
-                                  setLocal(
-                                    () => progressText =
-                                        'Uploading ${attachedPhotos.length} photo(s)...',
-                                  );
-                                  final bytes =
-                                      await attachedPhotos[i].readAsBytes();
-                                  return repo.uploadMediaBytes(
-                                    bucket: 'masjid-media',
-                                    path: 'notices/${sourceId}_${ts}_$i.jpg',
-                                    bytes: bytes,
-                                    contentType: 'image/jpeg',
-                                  );
-                                }(),
-                            ]);
-                            mediaUrls.addAll(photoUrls);
-                          }
-                          if (attachedVideo != null) {
-                            setLocal(
-                              () => progressText =
-                                  'Compressing notice video...',
+                        ref
+                            .read(noticeUploadProvider.notifier)
+                            .publishNoticeInBackground(
+                              sourceType: sourceType,
+                              sourceId: sourceId,
+                              category: category,
+                              message: msg,
+                              photos: List<XFile>.from(attachedPhotos),
+                              video: attachedVideo,
+                              isImportantPush: important,
                             );
-                            final bytes =
-                                await MediaCompressionService.compressVideoFile(
-                              attachedVideo!.path,
-                            );
-                            final mb =
-                                (bytes.length / 1048576).toStringAsFixed(1);
-                            setLocal(
-                              () => progressText =
-                                  'Uploading video ($mb MB)... please wait',
-                            );
-                            final url = await repo.uploadMediaBytes(
-                              bucket: 'masjid-media',
-                              path: 'notices/${sourceId}_${ts}_video.mp4',
-                              bytes: bytes,
-                              contentType: 'video/mp4',
-                            );
-                            mediaUrls.add(url);
-                          }
-
-                          setLocal(
-                            () => progressText = 'Publishing announcement...',
-                          );
-                          await repo.publishAnnouncement(
-                            sourceType: sourceType,
-                            sourceId: sourceId,
-                            category: category,
-                            title: '',
-                            description: msg,
-                            mediaUrls: mediaUrls,
-                            isImportantPush: important,
-                          );
-                          if (ctx.mounted) Navigator.pop(ctx, true);
-                        } catch (e) {
-                          setLocal(() {
-                            publishing = false;
-                            progressText = null;
-                            errorMsg = ErrorFormatter.friendly(e);
-                          });
-                        }
+                        Navigator.pop(ctx, true);
                       },
-                child: publishing
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('Publish Notice'),
+                child: const Text('Publish Notice'),
               ),
             ],
           ),

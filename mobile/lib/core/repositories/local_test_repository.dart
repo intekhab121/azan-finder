@@ -530,8 +530,11 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     required String path,
     required Uint8List bytes,
     String contentType = 'image/jpeg',
-  }) async =>
-      'https://local.mock/$bucket/$path';
+    void Function(double progress)? onProgress,
+  }) async {
+    onProgress?.call(1.0);
+    return 'https://local.mock/$bucket/$path';
+  }
 
   @override
   Future<List<GeoPlaceMatch>> autocompletePlaces(
@@ -821,6 +824,7 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     int limit = 40,
     int offset = 0,
   }) async {
+    final uid = _currentUser?.uid;
     return _announcements
         .where((a) {
           if (sourceType != null && a.sourceType != sourceType) return false;
@@ -829,6 +833,14 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
         })
         .skip(offset)
         .take(limit)
+        .map((a) {
+          final likedSet = _likes[a.announcementId] ?? const <String>{};
+          return a.copyWith(
+            likeCount: likedSet.length,
+            commentCount: (_comments[a.announcementId] ?? const []).length,
+            isLikedByMe: uid != null && likedSet.contains(uid),
+          );
+        })
         .toList();
   }
 
@@ -902,6 +914,44 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
       throw StateError('Permission denied.');
     }
     _announcements.removeAt(idx);
+  }
+
+  final Map<String, Set<String>> _likes = {};
+  final Map<String, List<AnnouncementComment>> _comments = {};
+
+  @override
+  Future<bool> toggleAnnouncementLike(String announcementId) async {
+    final uid = _currentUser?.uid ?? 'guest';
+    final set = _likes.putIfAbsent(announcementId, () => <String>{});
+    final liked = set.add(uid);
+    if (!liked) set.remove(uid);
+    return liked;
+  }
+
+  @override
+  Future<List<AnnouncementComment>> getAnnouncementComments(
+    String announcementId,
+  ) async =>
+      List.unmodifiable(_comments[announcementId] ?? const []);
+
+  @override
+  Future<AnnouncementComment> addAnnouncementComment({
+    required String announcementId,
+    required String body,
+  }) async {
+    final user = _currentUser;
+    if (user == null) throw StateError('Sign in required to comment.');
+    final item = AnnouncementComment(
+      commentId: 'c_${DateTime.now().millisecondsSinceEpoch}',
+      announcementId: announcementId,
+      uid: user.uid,
+      authorName: user.displayName,
+      authorAvatarUrl: user.avatarUrl,
+      body: body.trim(),
+      createdAt: DateTime.now(),
+    );
+    _comments.putIfAbsent(announcementId, () => []).add(item);
+    return item;
   }
 
   @override

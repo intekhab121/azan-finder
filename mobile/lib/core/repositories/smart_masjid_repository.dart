@@ -44,6 +44,7 @@ abstract class SmartMasjidRepository {
     required String path,
     required Uint8List bytes,
     String contentType = 'image/jpeg',
+    void Function(double progress)? onProgress,
   });
 
   // Discovery & Search (Verified + Map Places Dedup + Fuzzy + Area Geocoding)
@@ -129,6 +130,14 @@ abstract class SmartMasjidRepository {
     bool isImportantPush = false,
   });
   Future<void> deleteAnnouncement(String announcementId);
+  Future<bool> toggleAnnouncementLike(String announcementId);
+  Future<List<AnnouncementComment>> getAnnouncementComments(
+    String announcementId,
+  );
+  Future<AnnouncementComment> addAnnouncementComment({
+    required String announcementId,
+    required String body,
+  });
 
   // Organizations & Foundations
   Future<List<Organization>> getOrganizations({

@@ -18,6 +18,7 @@ import '../masjid/mosque_admin_dashboard.dart';
 import '../masjid/prayer_times_screen.dart';
 import '../quran/quran_hub_screen.dart';
 import '../skills/skills_screen.dart';
+import '../super_admin/alert_assets_screen.dart';
 import '../super_admin/super_admin_dashboard.dart';
 import '../tools/hijri_calendar_screen.dart';
 import '../tools/names_of_allah_screen.dart';
@@ -748,6 +749,84 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ],
                           ),
                         ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AlertAssetsScreen(
+                        adminMode: session.user?.role == UserRole.superAdmin,
+                      ),
+                    ),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: AppColors.primarySage.withValues(alpha: 0.3),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primaryDeep.withValues(alpha: 0.06),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF145E41), Color(0xFF062C1E)],
+                            ),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: const Icon(
+                            Icons.fullscreen_rounded,
+                            color: Color(0xFFF5D587),
+                            size: 21,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Set Fullscreen Alarm',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                'Choose prayer alert screen & custom Azan tone',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.primarySage,
+                        ),
                       ],
                     ),
                   ),

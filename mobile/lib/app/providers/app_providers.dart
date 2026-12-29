@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -12,7 +13,9 @@ import '../../core/models/domain_models.dart';
 import '../../core/repositories/local_test_repository.dart';
 import '../../core/repositories/smart_masjid_repository.dart';
 import '../../core/repositories/supabase_smart_masjid_repository.dart';
+import '../../core/services/media_compression_service.dart';
 import '../../core/services/prayer_notification_scheduler.dart';
+import '../../core/utils/error_formatter.dart';
 
 bool _isSupabaseReady() {
   try {
@@ -791,4 +794,144 @@ final appSessionProvider =
     ref.watch(repositoryProvider),
     ref.watch(notificationSchedulerProvider),
   );
+});
+
+class NoticeUploadState {
+  final bool isUploading;
+  final double progress;
+  final String label;
+  final String? error;
+  final int completedVersion;
+
+  const NoticeUploadState({
+    this.isUploading = false,
+    this.progress = 0.0,
+    this.label = '',
+    this.error,
+    this.completedVersion = 0,
+  });
+
+  NoticeUploadState copyWith({
+    bool? isUploading,
+    double? progress,
+    String? label,
+    String? error,
+    bool clearError = false,
+    int? completedVersion,
+  }) {
+    return NoticeUploadState(
+      isUploading: isUploading ?? this.isUploading,
+      progress: progress ?? this.progress,
+      label: label ?? this.label,
+      error: clearError ? null : (error ?? this.error),
+      completedVersion: completedVersion ?? this.completedVersion,
+    );
+  }
+}
+
+class NoticeUploadNotifier extends StateNotifier<NoticeUploadState> {
+  final SmartMasjidRepository _repo;
+
+  NoticeUploadNotifier(this._repo) : super(const NoticeUploadState());
+
+  Future<void> publishNoticeInBackground({
+    required String sourceType,
+    required String sourceId,
+    required String category,
+    required String message,
+    required List<XFile> photos,
+    XFile? video,
+    required bool isImportantPush,
+  }) async {
+    state = NoticeUploadState(
+      isUploading: true,
+      progress: 0.05,
+      label: 'Preparing notice...',
+      completedVersion: state.completedVersion,
+    );
+    try {
+      final mediaUrls = <String>[];
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final totalItems = photos.length + (video != null ? 1 : 0);
+      var finishedItems = 0;
+
+      for (var i = 0; i < photos.length; i++) {
+        final bytes = await photos[i].readAsBytes();
+        final url = await _repo.uploadMediaBytes(
+          bucket: 'masjid-media',
+          path: 'notices/${sourceId}_${ts}_$i.jpg',
+          bytes: bytes,
+          contentType: 'image/jpeg',
+          onProgress: (p) {
+            final overall = totalItems == 0
+                ? 0.8
+                : (finishedItems + p) / totalItems * 0.90;
+            state = state.copyWith(
+              progress: overall.clamp(0.05, 0.92),
+              label: 'Uploading photo ${i + 1} of ${photos.length}...',
+            );
+          },
+        );
+        mediaUrls.add(url);
+        finishedItems++;
+      }
+
+      if (video != null) {
+        state = state.copyWith(
+          progress: 0.12,
+          label: 'Optimizing video for fast upload...',
+        );
+        final bytes = await MediaCompressionService.compressVideoFile(
+          video.path,
+        );
+        final url = await _repo.uploadMediaBytes(
+          bucket: 'masjid-media',
+          path: 'notices/${sourceId}_${ts}_video.mp4',
+          bytes: bytes,
+          contentType: 'video/mp4',
+          onProgress: (p) {
+            final overall =
+                totalItems == 0 ? p : (finishedItems + p) / totalItems * 0.90;
+            state = state.copyWith(
+              progress: overall.clamp(0.15, 0.94),
+              label: 'Uploading video...',
+            );
+          },
+        );
+        mediaUrls.add(url);
+      }
+
+      state = state.copyWith(
+        progress: 0.95,
+        label: 'Publishing notice...',
+      );
+      await _repo.publishAnnouncement(
+        sourceType: sourceType,
+        sourceId: sourceId,
+        category: category,
+        title: '',
+        description: message,
+        mediaUrls: mediaUrls,
+        isImportantPush: isImportantPush,
+      );
+      state = NoticeUploadState(
+        isUploading: false,
+        progress: 1.0,
+        label: 'Notice published!',
+        completedVersion: state.completedVersion + 1,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isUploading: false,
+        error: ErrorFormatter.friendly(e),
+      );
+    }
+  }
+
+  void dismissError() => state = state.copyWith(clearError: true);
+}
+
+final noticeUploadProvider =
+    StateNotifierProvider<NoticeUploadNotifier, NoticeUploadState>((ref) {
+  return NoticeUploadNotifier(ref.watch(repositoryProvider));
 });

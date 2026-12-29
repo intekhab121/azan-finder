@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -23,6 +24,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   final Map<String, Future<List<ExternalPlace>>> _inflightTileFetches = {};
   // In-memory TTL read cache to cut redundant Postgres SELECTs at high concurrency
   final Map<String, ({DateTime fetchedAt, Object data})> _readCache = {};
+  DateTime? _lastNoticePurgeAt;
 
   Future<T> _cachedRead<T>(
     String key,
@@ -210,16 +212,35 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   }) async {
     final uid = _client.auth.currentUser?.id;
     if (uid == null) throw StateError('Sign in required.');
-    final updates = <String, dynamic>{
-      'updated_at': DateTime.now().toIso8601String(),
-    };
-    if (displayName != null && displayName.trim().isNotEmpty) {
-      updates['display_name'] = displayName.trim();
+    final res = await _client.rpc('update_own_profile', params: {
+      'p_display_name':
+          (displayName != null && displayName.trim().isNotEmpty)
+              ? displayName.trim()
+              : null,
+      'p_avatar_url':
+          (avatarUrl != null && avatarUrl.trim().isNotEmpty)
+              ? avatarUrl.trim()
+              : null,
+    });
+    if (avatarUrl != null &&
+        avatarUrl.trim().isNotEmpty &&
+        res is Map &&
+        res['old_avatar_url'] is String) {
+      final oldUrl = (res['old_avatar_url'] as String).trim();
+      if (oldUrl.isNotEmpty &&
+          oldUrl != avatarUrl.trim() &&
+          oldUrl.contains('res.cloudinary.com')) {
+        unawaited(
+          _client.functions
+              .invoke(
+                'cloudinary-sign',
+                body: {'action': 'delete', 'url': oldUrl},
+              )
+              .then((_) {})
+              .catchError((_) {}),
+        );
+      }
     }
-    if (avatarUrl != null) {
-      updates['avatar_url'] = avatarUrl;
-    }
-    await _client.from('users').update(updates).eq('uid', uid);
   }
 
   @override
@@ -228,7 +249,9 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     required String path,
     required Uint8List bytes,
     String contentType = 'image/jpeg',
+    void Function(double progress)? onProgress,
   }) async {
+    onProgress?.call(0.05);
     final lower = path.toLowerCase();
     var resolvedMime = contentType;
     if (lower.endsWith('.png')) resolvedMime = 'image/png';
@@ -250,88 +273,134 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         isPng: resolvedMime == 'image/png',
       );
     }
+    onProgress?.call(0.15);
+
+    // Cloudinary Free caps raw/PDF at 10 MB and Supabase Storage caps at 50 MB.
+    final isPdf = resolvedMime == 'application/pdf';
+    if (isPdf && payload.length > 48 * 1024 * 1024) {
+      final mb = (payload.length / 1048576).toStringAsFixed(1);
+      throw StateError(
+        'PDF is $mb MB. Direct upload supports up to 48 MB (10 MB on Cloudinary). Host huge books on GitHub Releases / Archive.org and paste the HTTPS PDF link.',
+      );
+    }
+    final skipCloudinaryForLargePdf = isPdf && payload.length > 9500 * 1024;
 
     // 1. Primary Large Cloud Storage: Cloudinary signed direct upload via Edge Function
-    final resourceType = isImage
-        ? 'image'
-        : (resolvedMime.startsWith('video/') || resolvedMime.startsWith('audio/'))
-            ? 'video'
-            : 'raw';
-    final normalizedPath = path.replaceAll('\\', '/');
-    final slashIdx = normalizedPath.lastIndexOf('/');
-    final subDir = slashIdx > 0 ? normalizedPath.substring(0, slashIdx) : '';
-    final fileName = slashIdx >= 0
-        ? normalizedPath.substring(slashIdx + 1)
-        : normalizedPath;
-    final publicIdBase = fileName.contains('.')
-        ? fileName.substring(0, fileName.lastIndexOf('.'))
-        : fileName;
-    final folder = subDir.isNotEmpty
-        ? 'azan_finder/$bucket/$subDir'
-        : 'azan_finder/$bucket';
+    if (!skipCloudinaryForLargePdf) {
+      final resourceType = isImage
+          ? 'image'
+          : (resolvedMime.startsWith('video/') ||
+                  resolvedMime.startsWith('audio/'))
+              ? 'video'
+              : 'raw';
+      final normalizedPath = path.replaceAll('\\', '/');
+      final slashIdx = normalizedPath.lastIndexOf('/');
+      final subDir = slashIdx > 0 ? normalizedPath.substring(0, slashIdx) : '';
+      final fileName = slashIdx >= 0
+          ? normalizedPath.substring(slashIdx + 1)
+          : normalizedPath;
+      final publicIdBase = fileName.contains('.')
+          ? fileName.substring(0, fileName.lastIndexOf('.'))
+          : fileName;
+      final folder = subDir.isNotEmpty
+          ? 'azan_finder/$bucket/$subDir'
+          : 'azan_finder/$bucket';
 
-    try {
-      final signRes = await _client.functions.invoke(
-        'cloudinary-sign',
-        body: {
-          'folder': folder,
-          'publicId': '${publicIdBase}_${_uuid.v4().substring(0, 6)}',
-          'resourceType': resourceType,
-        },
-      );
-      final rawSign = signRes.data;
-      final Map<String, dynamic>? signData = rawSign is Map
-          ? Map<String, dynamic>.from(rawSign)
-          : (rawSign is String
-              ? Map<String, dynamic>.from(jsonDecode(rawSign) as Map)
-              : null);
-      if (signRes.status == 200 &&
-          signData != null &&
-          signData['configured'] == true &&
-          signData['uploadUrl'] != null) {
-        final req = http.MultipartRequest(
-          'POST',
-          Uri.parse(signData['uploadUrl'] as String),
-        )
-          ..fields['api_key'] = '${signData['apiKey']}'
-          ..fields['timestamp'] = '${signData['timestamp']}'
-          ..fields['signature'] = '${signData['signature']}'
-          ..fields['folder'] = '${signData['folder']}'
-          ..fields['public_id'] = '${signData['publicId']}'
-          ..files.add(
-            http.MultipartFile.fromBytes(
-              'file',
-              payload,
-              filename: fileName.isEmpty ? 'upload.bin' : fileName,
-            ),
-          );
-        final streamed = await req.send().timeout(
-              Duration(seconds: resourceType == 'video' ? 120 : 60),
+      try {
+        final signRes = await _client.functions.invoke(
+          'cloudinary-sign',
+          body: {
+            'folder': folder,
+            'publicId': '${publicIdBase}_${_uuid.v4().substring(0, 6)}',
+            'resourceType': resourceType,
+          },
+        );
+        final rawSign = signRes.data;
+        final Map<String, dynamic>? signData = rawSign is Map
+            ? Map<String, dynamic>.from(rawSign)
+            : (rawSign is String
+                ? Map<String, dynamic>.from(jsonDecode(rawSign) as Map)
+                : null);
+        if (signRes.status == 200 &&
+            signData != null &&
+            signData['configured'] == true &&
+            signData['uploadUrl'] != null) {
+          onProgress?.call(0.22);
+          final req = http.MultipartRequest(
+            'POST',
+            Uri.parse(signData['uploadUrl'] as String),
+          )
+            ..fields['api_key'] = '${signData['apiKey']}'
+            ..fields['timestamp'] = '${signData['timestamp']}'
+            ..fields['signature'] = '${signData['signature']}'
+            ..fields['folder'] = '${signData['folder']}'
+            ..fields['public_id'] = '${signData['publicId']}'
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                payload,
+                filename: fileName.isEmpty ? 'upload.bin' : fileName,
+              ),
             );
-        final bodyStr = await streamed.stream.bytesToString();
-        if (streamed.statusCode == 200 || streamed.statusCode == 201) {
-          final parsed = jsonDecode(bodyStr) as Map<String, dynamic>;
-          final secureUrl = (parsed['secure_url'] ?? parsed['url'] ?? '')
-              .toString()
-              .trim();
-          if (secureUrl.isNotEmpty) {
-            return secureUrl;
+
+          final totalBytes = req.contentLength;
+          final bodyBytes = await req.finalize().toBytes();
+          final streamedReq = http.StreamedRequest(
+            'POST',
+            Uri.parse(signData['uploadUrl'] as String),
+          );
+          streamedReq.headers.addAll(req.headers);
+          streamedReq.contentLength = bodyBytes.length;
+
+          const chunkSize = 32768;
+          unawaited(() async {
+            var sent = 0;
+            while (sent < bodyBytes.length) {
+              final end = (sent + chunkSize < bodyBytes.length)
+                  ? sent + chunkSize
+                  : bodyBytes.length;
+              streamedReq.sink.add(bodyBytes.sublist(sent, end));
+              sent = end;
+              if (totalBytes > 0) {
+                final pct = 0.22 + (sent / totalBytes) * 0.74;
+                onProgress?.call(pct.clamp(0.22, 0.96));
+              }
+            }
+            await streamedReq.sink.close();
+          }());
+
+          final streamed = await streamedReq.send().timeout(
+                Duration(seconds: resourceType == 'video' ? 180 : 90),
+              );
+          final bodyStr = await streamed.stream.bytesToString();
+          if (streamed.statusCode == 200 || streamed.statusCode == 201) {
+            final parsed = jsonDecode(bodyStr) as Map<String, dynamic>;
+            final secureUrl = (parsed['secure_url'] ?? parsed['url'] ?? '')
+                .toString()
+                .trim();
+            if (secureUrl.isNotEmpty) {
+              onProgress?.call(1.0);
+              return secureUrl;
+            }
           }
+          throw StateError(
+            'Cloud media upload failed (${streamed.statusCode}).',
+          );
         }
-        throw StateError('Cloud media upload failed (${streamed.statusCode}).');
-      }
-    } on FunctionException catch (e) {
-      // Only fall back to Supabase Storage when Cloudinary secrets aren't configured yet (503)
-      if (e.status != 503) {
-        rethrow;
+      } on FunctionException catch (e) {
+        if (e.status != 503) {
+          rethrow;
+        }
       }
     }
 
+    onProgress?.call(0.5);
     await _client.storage.from(bucket).uploadBinary(
           path,
           payload,
           fileOptions: FileOptions(contentType: resolvedMime, upsert: false),
         );
+    onProgress?.call(1.0);
     return _client.storage.from(bucket).getPublicUrl(path);
   }
 
@@ -1287,15 +1356,62 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
     int limit = 40,
     int offset = 0,
   }) async {
+    // Lazily trigger server cleanup of >15-day expired notices & Cloudinary files at most once every 6 hours
+    final uid = _client.auth.currentUser?.id;
+    if (uid != null &&
+        (_lastNoticePurgeAt == null ||
+            DateTime.now().difference(_lastNoticePurgeAt!).inHours >= 6)) {
+      _lastNoticePurgeAt = DateTime.now();
+      unawaited(
+        _client.functions
+            .invoke('cloudinary-sign', body: {'action': 'purge_expired'})
+            .then((_) {})
+            .catchError((_) {}),
+      );
+    }
+
     final cacheKey = 'ann:${sourceType ?? 'all'}:${sourceId ?? 'all'}:$offset:$limit';
     return _cachedRead(cacheKey, const Duration(seconds: 90), () async {
-      var q = _client.from('announcements').select().eq('status', 'active');
+      final cutoffIso = DateTime.now()
+          .subtract(const Duration(days: 15))
+          .toIso8601String();
+      var q = _client
+          .from('announcements')
+          .select()
+          .eq('status', 'active')
+          .gte('created_at', cutoffIso);
       if (sourceType != null) q = q.eq('source_type', sourceType);
       if (sourceId != null) q = q.eq('source_id', sourceId);
       final rows = await q
           .order('created_at', ascending: false)
           .range(offset, offset + limit - 1);
       final raw = rows.map(_announcementFromRow).toList();
+
+      final ids = [for (final a in raw) a.announcementId];
+      final likeCounts = <String, int>{};
+      final commentCounts = <String, int>{};
+      final likedByMe = <String>{};
+      if (ids.isNotEmpty) {
+        try {
+          final likeRows = await _client
+              .from('announcement_likes')
+              .select('announcement_id, uid')
+              .inFilter('announcement_id', ids);
+          for (final lr in likeRows) {
+            final aid = lr['announcement_id'] as String;
+            likeCounts[aid] = (likeCounts[aid] ?? 0) + 1;
+            if (uid != null && lr['uid'] == uid) likedByMe.add(aid);
+          }
+          final cRows = await _client
+              .from('announcement_comments')
+              .select('announcement_id')
+              .inFilter('announcement_id', ids);
+          for (final cr in cRows) {
+            final aid = cr['announcement_id'] as String;
+            commentCounts[aid] = (commentCounts[aid] ?? 0) + 1;
+          }
+        } catch (_) {}
+      }
 
     // Backfill sourceAvatarUrl for any posts that lack a stored avatar URL
     final missingMasjidIds = raw
@@ -1347,26 +1463,28 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
       } catch (_) {}
     }
 
-    if (avatarMap.isEmpty) return raw;
     return [
       for (final a in raw)
-        if (a.sourceAvatarUrl == null || a.sourceAvatarUrl!.isEmpty)
-          Announcement(
-            announcementId: a.announcementId,
-            sourceType: a.sourceType,
-            sourceId: a.sourceId,
-            sourceName: a.sourceName,
-            sourceAvatarUrl: avatarMap['${a.sourceType}:${a.sourceId}'],
-            authorUid: a.authorUid,
-            category: a.category,
-            title: a.title,
-            description: a.description,
-            mediaUrls: a.mediaUrls,
-            isImportantPush: a.isImportantPush,
-            createdAt: a.createdAt,
-          )
-        else
-          a,
+        Announcement(
+          announcementId: a.announcementId,
+          sourceType: a.sourceType,
+          sourceId: a.sourceId,
+          sourceName: a.sourceName,
+          sourceAvatarUrl: (a.sourceAvatarUrl == null ||
+                  a.sourceAvatarUrl!.isEmpty)
+              ? avatarMap['${a.sourceType}:${a.sourceId}']
+              : a.sourceAvatarUrl,
+          authorUid: a.authorUid,
+          category: a.category,
+          title: a.title,
+          description: a.description,
+          mediaUrls: a.mediaUrls,
+          isImportantPush: a.isImportantPush,
+          createdAt: a.createdAt,
+          likeCount: likeCounts[a.announcementId] ?? 0,
+          commentCount: commentCounts[a.announcementId] ?? 0,
+          isLikedByMe: likedByMe.contains(a.announcementId),
+        ),
     ];
     });
   }
@@ -1440,6 +1558,72 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
           .eq('announcement_id', announcementId),
     );
     _invalidateReadCache('ann:');
+  }
+
+  @override
+  Future<bool> toggleAnnouncementLike(String announcementId) async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Sign in required to like posts.');
+    final existing = await _client
+        .from('announcement_likes')
+        .select('announcement_id')
+        .eq('announcement_id', announcementId)
+        .eq('uid', uid)
+        .maybeSingle();
+    if (existing != null) {
+      await _client
+          .from('announcement_likes')
+          .delete()
+          .eq('announcement_id', announcementId)
+          .eq('uid', uid);
+      _invalidateReadCache('ann:');
+      return false;
+    }
+    await _client.from('announcement_likes').insert({
+      'announcement_id': announcementId,
+      'uid': uid,
+    });
+    _invalidateReadCache('ann:');
+    return true;
+  }
+
+  @override
+  Future<List<AnnouncementComment>> getAnnouncementComments(
+    String announcementId,
+  ) async {
+    final rows = await _withTlsRetry(
+      () => _client
+          .from('announcement_comments')
+          .select()
+          .eq('announcement_id', announcementId)
+          .order('created_at', ascending: true),
+    );
+    return [for (final r in rows) AnnouncementComment.fromMap(r)];
+  }
+
+  @override
+  Future<AnnouncementComment> addAnnouncementComment({
+    required String announcementId,
+    required String body,
+  }) async {
+    final user = await getCurrentUser();
+    if (user == null) throw StateError('Sign in required to comment.');
+    final id = 'cmt_${_uuid.v4().substring(0, 8)}';
+    final row = await _client
+        .from('announcement_comments')
+        .insert({
+          'comment_id': id,
+          'announcement_id': announcementId,
+          'uid': user.uid,
+          'author_name': user.displayName,
+          if (user.avatarUrl != null && user.avatarUrl!.isNotEmpty)
+            'author_avatar_url': user.avatarUrl,
+          'body': body.trim(),
+        })
+        .select()
+        .single();
+    _invalidateReadCache('ann:');
+    return AnnouncementComment.fromMap(row);
   }
 
   @override

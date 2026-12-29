@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -34,74 +35,203 @@ class ProfileScreen extends ConsumerWidget {
   ) async {
     final nameCtrl = TextEditingController(text: user.displayName);
     var saving = false;
+    var uploadingPhoto = false;
+    Uint8List? previewBytes;
+    String? currentAvatarUrl = user.avatarUrl;
+
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Edit Profile'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Full Name'),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.photo_camera_outlined),
-                label: const Text('Change Profile Photo'),
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final picked = await ImagePicker().pickImage(
-                          source: ImageSource.gallery,
-                          maxWidth: 720,
-                          imageQuality: 85,
-                        );
-                        if (picked == null) return;
-                        setLocal(() => saving = true);
-                        try {
-                          final bytes = await picked.readAsBytes();
-                          final repo = ref.read(repositoryProvider);
-                          final url = await repo.uploadMediaBytes(
-                            bucket: 'masjid-media',
-                            path:
-                                'avatars/${user.uid}_${DateTime.now().millisecondsSinceEpoch}.jpg',
-                            bytes: bytes,
-                          );
-                          await repo.updateUserProfile(avatarUrl: url);
-                          await ref
-                              .read(appSessionProvider.notifier)
-                              .refresh();
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('Profile photo updated!')),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          title: const Text(
+            'Edit Profile',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: GestureDetector(
+                    onTap: (saving || uploadingPhoto)
+                        ? null
+                        : () async {
+                            final picked = await ImagePicker().pickImage(
+                              source: ImageSource.gallery,
+                              maxWidth: 720,
+                              imageQuality: 85,
                             );
-                          }
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                backgroundColor: AppColors.unlistedRed,
-                                content: Text(ErrorFormatter.friendly(e)),
+                            if (picked == null) return;
+                            final bytes = await picked.readAsBytes();
+                            setLocal(() {
+                              previewBytes = bytes;
+                              uploadingPhoto = true;
+                            });
+                            try {
+                              final repo = ref.read(repositoryProvider);
+                              final url = await repo.uploadMediaBytes(
+                                bucket: 'masjid-media',
+                                path:
+                                    'avatars/${user.uid}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+                                bytes: bytes,
+                              );
+                              await repo.updateUserProfile(avatarUrl: url);
+                              await ref
+                                  .read(appSessionProvider.notifier)
+                                  .refresh();
+                              currentAvatarUrl = url;
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Profile photo updated!'),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: AppColors.unlistedRed,
+                                    content: Text(ErrorFormatter.friendly(e)),
+                                  ),
+                                );
+                              }
+                            } finally {
+                              if (ctx.mounted) {
+                                setLocal(() => uploadingPhoto = false);
+                              }
+                            }
+                          },
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppColors.accentGold,
+                              width: 2,
+                            ),
+                          ),
+                          child: CircleAvatar(
+                            radius: 46,
+                            backgroundColor: AppColors.softContainer,
+                            backgroundImage: previewBytes != null
+                                ? MemoryImage(previewBytes!)
+                                : (currentAvatarUrl != null &&
+                                        currentAvatarUrl!.isNotEmpty)
+                                    ? NetworkImage(currentAvatarUrl!)
+                                        as ImageProvider
+                                    : null,
+                            child: (previewBytes == null &&
+                                    (currentAvatarUrl == null ||
+                                        currentAvatarUrl!.isEmpty))
+                                ? const Icon(
+                                    Icons.person_rounded,
+                                    size: 46,
+                                    color: AppColors.primarySage,
+                                  )
+                                : null,
+                          ),
+                        ),
+                        if (uploadingPhoto)
+                          const Positioned.fill(
+                            child: CircleAvatar(
+                              backgroundColor: Colors.black38,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2.5,
                               ),
-                            );
-                          }
-                        } finally {
-                          setLocal(() => saving = false);
-                        }
-                      },
-              ),
-            ],
+                            ),
+                          ),
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySage,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 2,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.2),
+                                  blurRadius: 6,
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.edit_rounded,
+                              color: Color(0xFFF5D587),
+                              size: 16,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Tap circle to change photo',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Full Name',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(
+                    hintText: 'Enter your full name',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: AppColors.softBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: AppColors.primarySage,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-              onPressed: saving ? null : () => Navigator.pop(ctx),
+              onPressed: (saving || uploadingPhoto)
+                  ? null
+                  : () => Navigator.pop(ctx),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: saving
+              onPressed: (saving || uploadingPhoto)
                   ? null
                   : () async {
                       final trimmed = nameCtrl.text.trim();
@@ -125,7 +255,16 @@ class ProfileScreen extends ConsumerWidget {
                         }
                       }
                     },
-              child: const Text('Save'),
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Save'),
             ),
           ],
         ),
