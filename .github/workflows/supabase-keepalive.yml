@@ -1,0 +1,25 @@
+name: Supabase Keep-Alive (Prevent Free Tier 7-Day Pause)
+
+on:
+  schedule:
+    # Runs at 06:00 UTC every 4 days so the 7-day inactivity pause never triggers
+    - cron: '0 6 */4 * *'
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase Postgres REST & Share Function
+        run: |
+          set -euo pipefail
+          STATUS_REST=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -H "apikey: sb_publishable_-002Qt_mwYl4-pllm-DFtw_Tb9Ft3Az" \
+            "https://oyiynwldxbtvjvrddpuo.supabase.co/rest/v1/hadith_books?select=book_id&limit=1")
+          echo "Supabase REST HTTP status: $STATUS_REST"
+          test "$STATUS_REST" -eq 200
+
+          STATUS_EDGE=$(curl -sS -o /dev/null -w "%{http_code}" \
+            "https://oyiynwldxbtvjvrddpuo.supabase.co/functions/v1/share-post?id=health")
+          echo "Supabase Share Edge HTTP status: $STATUS_EDGE"
+          test "$STATUS_EDGE" -eq 200
