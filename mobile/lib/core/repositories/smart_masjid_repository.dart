@@ -113,6 +113,10 @@ abstract class SmartMasjidRepository {
     String uid,
     NotificationPreferences prefs,
   );
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'android',
+  });
 
   // Community & Announcements
   Future<List<Announcement>> getAnnouncementsFeed({

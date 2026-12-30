@@ -1418,6 +1418,22 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'android',
+  }) async {
+    final uid = _client.auth.currentUser?.id;
+    final clean = token.trim();
+    if (uid == null || clean.isEmpty) return;
+    await _client.from('user_fcm_tokens').upsert({
+      'uid': uid,
+      'token': clean,
+      'platform': platform,
+      'updated_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  @override
   Future<List<Announcement>> getAnnouncementsFeed({
     String? sourceType,
     String? sourceId,
@@ -1614,7 +1630,27 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         .select()
         .single();
     _invalidateReadCache('ann:');
-    return _announcementFromRow(inserted);
+    final created = _announcementFromRow(inserted);
+    if (isImportantPush) {
+      unawaited(
+        _client.functions
+            .invoke(
+              'send-fcm-push',
+              body: {
+                'sourceType': sourceType,
+                'sourceId': sourceId,
+                'announcementId': created.announcementId,
+                'title': sourceName,
+                'body': description.trim().isNotEmpty
+                    ? description.trim()
+                    : title.trim(),
+              },
+            )
+            .then((_) {})
+            .catchError((_) {}),
+      );
+    }
+    return created;
   }
 
   @override

@@ -830,6 +830,12 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
   }
 
   @override
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'android',
+  }) async {}
+
+  @override
   Future<List<Announcement>> getAnnouncementsFeed({
     String? sourceType,
     String? sourceId,
