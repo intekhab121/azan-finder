@@ -125,15 +125,20 @@ Deno.serve(async (req: Request) => {
     const sourceId = typeof body?.sourceId === "string" ? body.sourceId.trim() : "";
     const announcementId =
       typeof body?.announcementId === "string" ? body.announcementId.trim() : "";
-    const title = typeof body?.title === "string" ? body.title.trim().slice(0, 120) : "Majlis Notice";
+    const title =
+      typeof body?.title === "string" ? body.title.trim().slice(0, 120) : "Majlis Notice";
     const messageBody =
       typeof body?.body === "string" ? body.body.trim().slice(0, 320) : "";
 
-    if (!sourceId || !messageBody || !["masjid", "organization"].includes(sourceType)) {
+    if (
+      !messageBody ||
+      !["masjid", "organization", "platform", "academic"].includes(sourceType) ||
+      ((sourceType === "masjid" || sourceType === "organization") && !sourceId)
+    ) {
       return jsonResp({ error: "Invalid push payload" }, 400);
     }
 
-    // Verify caller authorization (Super Admin OR active verified Masjid/Org Admin)
+    // Verify caller authorization
     const { data: callerProfile } = await admin
       .from("users")
       .select("role, is_suspended")
@@ -142,8 +147,14 @@ Deno.serve(async (req: Request) => {
     if (callerProfile?.is_suspended === true) {
       return jsonResp({ error: "Account suspended" }, 403);
     }
-    let authorized = callerProfile?.role === "super_admin";
-    if (!authorized && sourceType === "masjid") {
+
+    const isSuperAdmin = callerProfile?.role === "super_admin";
+    let authorized = isSuperAdmin;
+
+    if (sourceType === "platform" || sourceType === "academic") {
+      // Global broadcasts & Academic updates are strictly Super-Admin only
+      authorized = isSuperAdmin;
+    } else if (!authorized && sourceType === "masjid") {
       const { data: mOwn } = await admin
         .from("masjids")
         .select("masjid_id")
@@ -169,12 +180,18 @@ Deno.serve(async (req: Request) => {
       authorized = Boolean(oAdm);
     }
     if (!authorized) {
-      return jsonResp({ error: "Forbidden: not an admin for this source" }, 403);
+      return jsonResp({ error: "Forbidden: insufficient privileges" }, 403);
     }
 
-    // Collect follower UIDs
+    // Collect target UIDs
     const uidSet = new Set<string>();
-    if (sourceType === "masjid") {
+    if (sourceType === "platform" || sourceType === "academic") {
+      const { data: allToks } = await admin
+        .from("user_fcm_tokens")
+        .select("uid")
+        .limit(2000);
+      for (const r of allToks ?? []) uidSet.add(String(r.uid));
+    } else if (sourceType === "masjid") {
       const { data: fol } = await admin
         .from("user_followed_masjids")
         .select("uid")
@@ -204,7 +221,9 @@ Deno.serve(async (req: Request) => {
     const prefCol =
       sourceType === "masjid"
         ? "mosque_announcements_enabled"
-        : "foundation_announcements_enabled";
+        : sourceType === "organization"
+          ? "foundation_announcements_enabled"
+          : "general_notifications_enabled";
     const { data: prefRows } = await admin
       .from("notification_preferences")
       .select(`uid, ${prefCol}`)
@@ -223,7 +242,7 @@ Deno.serve(async (req: Request) => {
       .from("user_fcm_tokens")
       .select("token")
       .in("uid", targetUids)
-      .limit(1000);
+      .limit(2000);
 
     const tokens = Array.from(
       new Set((tokenRows ?? []).map((r) => String(r.token)).filter(Boolean)),
@@ -234,6 +253,7 @@ Deno.serve(async (req: Request) => {
 
     const accessToken = await getGoogleAccessToken(sa);
     const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+    const routeTarget = sourceType === "academic" ? "academic" : "ummah";
 
     let sent = 0;
     const invalidTokens: string[] = [];
@@ -256,6 +276,7 @@ Deno.serve(async (req: Request) => {
               announcementId,
               sourceType,
               sourceId,
+              routeTarget,
             },
             android: {
               priority: "high",

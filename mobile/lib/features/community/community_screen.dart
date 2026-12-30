@@ -70,7 +70,14 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
         .where((o) => o.isVerified)
         .toList();
 
+    final isSuperAdmin = user.role == UserRole.superAdmin;
     final sources = <({String type, String id, String name})>[
+      if (isSuperAdmin)
+        (
+          type: 'platform',
+          id: 'majlis_official',
+          name: 'Majlis Official (All Users)',
+        ),
       for (final m in masjids)
         (type: 'masjid', id: m.masjidId, name: m.name),
       for (final o in orgs)
@@ -108,14 +115,20 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                 for (final s in sources)
                   ListTile(
                     leading: Icon(
-                      s.type == 'organization'
-                          ? Icons.account_balance_rounded
-                          : Icons.mosque_rounded,
+                      s.type == 'platform'
+                          ? Icons.campaign_rounded
+                          : s.type == 'organization'
+                              ? Icons.account_balance_rounded
+                              : Icons.mosque_rounded,
                       color: AppColors.primarySage,
                     ),
                     title: Text(s.name),
                     subtitle: Text(
-                      s.type == 'organization' ? 'Foundation' : 'Masjid',
+                      s.type == 'platform'
+                          ? 'Global Broadcast (All App Users)'
+                          : s.type == 'organization'
+                              ? 'Foundation'
+                              : 'Masjid',
                     ),
                     onTap: () => Navigator.pop(ctx, s),
                   ),
@@ -154,9 +167,11 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
       }
     });
 
+    final isSuperAdmin = session.user?.role == UserRole.superAdmin;
+
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      floatingActionButton: _hasVerifiedSource
+      floatingActionButton: (_hasVerifiedSource || isSuperAdmin)
           ? FloatingActionButton(
               tooltip: 'Publish Notice',
               backgroundColor: AppColors.primarySage,
@@ -574,7 +589,9 @@ class _CommunityScreenState extends ConsumerState<CommunityScreen> {
                                         }
                                       : null,
                                   onOpenSource: () {
-                                    if (p.sourceType == 'organization') {
+                                    if (p.sourceType == 'platform') {
+                                      showAnnouncementDetailDialog(context, p);
+                                    } else if (p.sourceType == 'organization') {
                                       final matchOrg = orgs
                                           .where(
                                             (o) =>

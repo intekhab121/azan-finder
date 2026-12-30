@@ -59,6 +59,7 @@ class RichAnnouncementCard extends StatelessWidget {
     final hasAvatar =
         post.sourceAvatarUrl != null && post.sourceAvatarUrl!.trim().isNotEmpty;
     final isOrg = post.sourceType == 'organization';
+    final isPlatform = post.sourceType == 'platform';
     final displayText = _noticeDisplayText(post);
 
     return Card(
@@ -89,17 +90,21 @@ class RichAnnouncementCard extends StatelessWidget {
                             post.sourceAvatarUrl!,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => Icon(
-                              isOrg
-                                  ? Icons.account_balance_rounded
-                                  : Icons.mosque_rounded,
+                              isPlatform
+                                  ? Icons.campaign_rounded
+                                  : isOrg
+                                      ? Icons.account_balance_rounded
+                                      : Icons.mosque_rounded,
                               color: AppColors.primarySage,
                               size: 22,
                             ),
                           )
                         : Icon(
-                            isOrg
-                                ? Icons.account_balance_rounded
-                                : Icons.mosque_rounded,
+                            isPlatform
+                                ? Icons.campaign_rounded
+                                : isOrg
+                                    ? Icons.account_balance_rounded
+                                    : Icons.mosque_rounded,
                             color: AppColors.primarySage,
                             size: 22,
                           ),
@@ -551,15 +556,71 @@ class AnnouncementMediaGallery extends StatefulWidget {
 class _AnnouncementMediaGalleryState extends State<AnnouncementMediaGallery> {
   int _pageIndex = 0;
 
+  Widget _buildImagePreview(BuildContext context, String url) {
+    return GestureDetector(
+      onTap: () => showDialog(
+        context: context,
+        builder: (_) => Dialog(
+          backgroundColor: Colors.black,
+          insetPadding: const EdgeInsets.all(12),
+          child: Stack(
+            children: [
+              InteractiveViewer(
+                minScale: 1,
+                maxScale: 4,
+                child: Image.network(url, fit: BoxFit.contain),
+              ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: IconButton(
+                  icon: const Icon(Icons.close, color: Colors.white),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      child: Container(
+        width: double.infinity,
+        color: AppColors.softMintTint,
+        child: Image.network(
+          url,
+          width: double.infinity,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => Container(
+            height: 180,
+            color: AppColors.softMintTint,
+            alignment: Alignment.center,
+            child: const Icon(
+              Icons.broken_image_outlined,
+              color: AppColors.primarySage,
+              size: 36,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final urls = widget.mediaUrls.where((u) => u.trim().isNotEmpty).toList();
     if (urls.isEmpty) return const SizedBox.shrink();
 
+    // Show single photos in their natural un-cropped aspect ratio right on the outer card
+    if (urls.length == 1 && !isVideoMediaUrl(urls.first)) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 290),
+        child: _buildImagePreview(context, urls.first),
+      );
+    }
+
     return Column(
       children: [
         SizedBox(
-          height: 220,
+          height: 240,
           width: double.infinity,
           child: PageView.builder(
             itemCount: urls.length,
@@ -569,47 +630,7 @@ class _AnnouncementMediaGalleryState extends State<AnnouncementMediaGallery> {
               if (isVideoMediaUrl(url)) {
                 return InlineNetworkVideoPlayer(videoUrl: url);
               }
-              return GestureDetector(
-                onTap: () => showDialog(
-                  context: context,
-                  builder: (_) => Dialog(
-                    backgroundColor: Colors.black,
-                    insetPadding: const EdgeInsets.all(12),
-                    child: Stack(
-                      children: [
-                        InteractiveViewer(
-                          minScale: 1,
-                          maxScale: 4,
-                          child: Image.network(url, fit: BoxFit.contain),
-                        ),
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white),
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                child: Image.network(
-                  url,
-                  width: double.infinity,
-                  height: 220,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    color: AppColors.softMintTint,
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.broken_image_outlined,
-                      color: AppColors.primarySage,
-                      size: 36,
-                    ),
-                  ),
-                ),
-              );
+              return _buildImagePreview(context, url);
             },
           ),
         ),
@@ -874,7 +895,7 @@ Future<bool> showPublishNoticeSheet({
 }) async {
   final noticeCtrl = TextEditingController();
   var category = sourceType == 'masjid' ? 'community' : 'educational';
-  var important = sourceType == 'organization';
+  var important = sourceType == 'organization' || sourceType == 'platform';
   String? errorMsg;
   final attachedPhotos = <XFile>[];
   XFile? attachedVideo;

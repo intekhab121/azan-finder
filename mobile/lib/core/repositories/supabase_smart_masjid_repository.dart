@@ -1588,7 +1588,14 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
 
     String sourceName = sourceId;
     String? sourceAvatarUrl;
-    if (sourceType == 'masjid') {
+    if (sourceType == 'platform') {
+      final user = await getCurrentUser();
+      if (user?.role != UserRole.superAdmin) {
+        throw StateError('Only Super Admin can publish global broadcasts.');
+      }
+      sourceName = 'Majlis Official';
+      sourceAvatarUrl = null;
+    } else if (sourceType == 'masjid') {
       final m = await _client
           .from('masjids')
           .select('name, photo_url, gallery_urls')
@@ -2261,7 +2268,24 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         .select()
         .single();
     _invalidateReadCache('skills_cats');
-    return SkillCategory.fromMap(res);
+    final saved = SkillCategory.fromMap(res);
+    unawaited(
+      _client.functions
+          .invoke(
+            'send-fcm-push',
+            body: {
+              'sourceType': 'academic',
+              'sourceId': saved.categoryId,
+              'title': 'New Academic Skill • Majlis',
+              'body': saved.subtitle.trim().isNotEmpty
+                  ? '${saved.title} — ${saved.subtitle}'
+                  : saved.title,
+            },
+          )
+          .then((_) {})
+          .catchError((_) {}),
+    );
+    return saved;
   }
 
   @override
@@ -2307,7 +2331,24 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
         .select()
         .single();
     _invalidateReadCache('skills_vids:');
-    return SkillVideo.fromMap(res);
+    final saved = SkillVideo.fromMap(res);
+    unawaited(
+      _client.functions
+          .invoke(
+            'send-fcm-push',
+            body: {
+              'sourceType': 'academic',
+              'sourceId': saved.categoryId,
+              'title': saved.isLive
+                  ? 'Live Class Started • Majlis'
+                  : 'New Academic Class • Majlis',
+              'body': saved.title,
+            },
+          )
+          .then((_) {})
+          .catchError((_) {}),
+    );
+    return saved;
   }
 
   @override

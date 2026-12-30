@@ -876,7 +876,12 @@ class LocalSmartMasjidRepository implements SmartMasjidRepository {
     if (user == null) throw StateError('Authentication required.');
 
     late String sourceName;
-    if (sourceType == 'masjid') {
+    if (sourceType == 'platform') {
+      if (user.role != UserRole.superAdmin) {
+        throw StateError('Only Super Admin can publish global broadcasts.');
+      }
+      sourceName = 'Majlis Official';
+    } else if (sourceType == 'masjid') {
       final m = _masjids[sourceId];
       if (m == null || !m.isVerified) {
         throw StateError('Only verified mosques can publish announcements.');

@@ -102,8 +102,15 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
         await _handleSharedLink(call.arguments as String);
       }
     });
-    FcmPushService.instance.bindNavigation((announcementId) {
-      unawaited(_openAnnouncementById(announcementId));
+    FcmPushService.instance.bindNavigation((routeTarget, announcementId) {
+      if (!mounted) return;
+      if (routeTarget == 'academic') {
+        setState(() => _tabIndex = 1);
+      } else if (announcementId.isNotEmpty) {
+        unawaited(_openAnnouncementById(announcementId));
+      } else {
+        setState(() => _tabIndex = 2);
+      }
     });
     unawaited(_checkInitialShareLink());
   }

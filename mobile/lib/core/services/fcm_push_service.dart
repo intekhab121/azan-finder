@@ -22,9 +22,8 @@ class FcmPushService {
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   SmartMasjidRepository? _activeRepo;
-  String? _latestPushTarget;
-  void Function(String announcementId)? _onOpenAnnouncement;
-  String? _pendingAnnouncementId;
+  void Function(String routeTarget, String announcementId)? _onNavigate;
+  ({String routeTarget, String announcementId})? _pendingNav;
 
   Future<void> initialize() async {
     if (_initialized || Firebase.apps.isEmpty) return;
@@ -34,9 +33,12 @@ class FcmPushService {
       await _localPlugin.initialize(
         const InitializationSettings(android: androidInit),
         onDidReceiveNotificationResponse: (resp) {
-          final id = (resp.payload ?? '').trim();
-          if (id.isNotEmpty) {
-            _dispatchAnnouncementOpen(id);
+          final raw = (resp.payload ?? '').trim();
+          if (raw.isEmpty) return;
+          if (raw.startsWith('academic:')) {
+            _dispatchNavigation('academic', '');
+          } else {
+            _dispatchNavigation('ummah', raw);
           }
         },
       );
@@ -73,6 +75,8 @@ class FcmPushService {
     }
   }
 
+  String? _latestPushTarget;
+
   Future<void> syncToken(SmartMasjidRepository repo) async {
     _activeRepo = repo;
     if (Firebase.apps.isEmpty) return;
@@ -91,12 +95,14 @@ class FcmPushService {
     } catch (_) {}
   }
 
-  void bindNavigation(void Function(String announcementId) onOpenAnnouncement) {
-    _onOpenAnnouncement = onOpenAnnouncement;
-    final pending = _pendingAnnouncementId;
-    if (pending != null && pending.isNotEmpty) {
-      _pendingAnnouncementId = null;
-      onOpenAnnouncement(pending);
+  void bindNavigation(
+    void Function(String routeTarget, String announcementId) onNavigate,
+  ) {
+    _onNavigate = onNavigate;
+    final pending = _pendingNav;
+    if (pending != null) {
+      _pendingNav = null;
+      onNavigate(pending.routeTarget, pending.announcementId);
     }
   }
 
@@ -105,8 +111,11 @@ class FcmPushService {
         message.notification?.title ?? message.data['title']?.toString() ?? 'Majlis Notice';
     final body =
         message.notification?.body ?? message.data['body']?.toString() ?? '';
+    final routeTarget = (message.data['routeTarget'] ?? 'ummah').toString().trim();
     final announcementId = (message.data['announcementId'] ?? '').toString().trim();
     if (body.isEmpty) return;
+
+    final payload = routeTarget == 'academic' ? 'academic:' : announcementId;
 
     try {
       await _localPlugin.show(
@@ -124,23 +133,24 @@ class FcmPushService {
             icon: '@mipmap/ic_launcher',
           ),
         ),
-        payload: announcementId,
+        payload: payload,
       );
     } catch (_) {}
   }
 
   void _handleNotificationTap(RemoteMessage message) {
+    final routeTarget = (message.data['routeTarget'] ?? 'ummah').toString().trim();
     final id = (message.data['announcementId'] ?? '').toString().trim();
-    if (id.isEmpty) return;
-    _dispatchAnnouncementOpen(id);
+    if (routeTarget != 'academic' && id.isEmpty) return;
+    _dispatchNavigation(routeTarget, id);
   }
 
-  void _dispatchAnnouncementOpen(String announcementId) {
-    final cb = _onOpenAnnouncement;
+  void _dispatchNavigation(String routeTarget, String announcementId) {
+    final cb = _onNavigate;
     if (cb != null) {
-      cb(announcementId);
+      cb(routeTarget, announcementId);
     } else {
-      _pendingAnnouncementId = announcementId;
+      _pendingNav = (routeTarget: routeTarget, announcementId: announcementId);
     }
   }
 }

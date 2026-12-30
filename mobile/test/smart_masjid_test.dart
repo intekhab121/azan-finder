@@ -1238,6 +1238,32 @@ void main() {
           ),
           'https://cdn.jsdelivr.net/gh/intekhab121/azan-finder@main/book_pages/p_007.jpg',
         );
+
+        // Super-Admin-only global platform broadcast without any Masjid/Org
+        final superBroadcastRepo = LocalSmartMasjidRepository()
+          ..switchActiveUserForTesting('u_mosque_admin');
+        await expectLater(
+          () => superBroadcastRepo.publishAnnouncement(
+            sourceType: 'platform',
+            sourceId: 'majlis_official',
+            category: 'important',
+            title: '',
+            description: 'Unauthorized global attempt',
+            isImportantPush: true,
+          ),
+          throwsStateError,
+        );
+        superBroadcastRepo.switchActiveUserForTesting('u_super_admin');
+        final officialPost = await superBroadcastRepo.publishAnnouncement(
+          sourceType: 'platform',
+          sourceId: 'majlis_official',
+          category: 'important',
+          title: '',
+          description: 'Ramadan moon announcement for all users.',
+          isImportantPush: true,
+        );
+        expect(officialPost.sourceType, 'platform');
+        expect(officialPost.sourceName, 'Majlis Official');
       },
     );
   });
