@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -8,6 +10,7 @@ import 'app/l10n/app_localizations.dart';
 import 'app/providers/app_providers.dart';
 import 'app/theme/app_theme.dart';
 import 'core/config/supabase_config.dart';
+import 'core/services/fcm_push_service.dart';
 import 'core/widgets/announcement_feed_widgets.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/community/community_screen.dart';
@@ -18,6 +21,13 @@ import 'features/skills/skills_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    await FcmPushService.instance.initialize();
+  } catch (_) {
+    // Graceful skip in test or non-Firebase environments.
+  }
   try {
     await Supabase.initialize(
       url: SupabaseConfig.url,
@@ -92,6 +102,9 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
         await _handleSharedLink(call.arguments as String);
       }
     });
+    FcmPushService.instance.bindNavigation((announcementId) {
+      unawaited(_openAnnouncementById(announcementId));
+    });
     unawaited(_checkInitialShareLink());
   }
 
@@ -105,15 +118,8 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
     } catch (_) {}
   }
 
-  Future<void> _handleSharedLink(String rawLink) async {
-    final uri = Uri.tryParse(rawLink.trim());
-    if (uri == null || !mounted) return;
-    String? postId = uri.queryParameters['id'];
-    if ((postId == null || postId.isEmpty) && uri.pathSegments.isNotEmpty) {
-      postId = uri.pathSegments.last;
-    }
-    if (postId == null || postId.isEmpty) return;
-
+  Future<void> _openAnnouncementById(String postId) async {
+    if (!mounted || postId.isEmpty) return;
     setState(() => _tabIndex = 2);
     try {
       final feed = await ref
@@ -124,6 +130,17 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
         showAnnouncementDetailDialog(context, match);
       }
     } catch (_) {}
+  }
+
+  Future<void> _handleSharedLink(String rawLink) async {
+    final uri = Uri.tryParse(rawLink.trim());
+    if (uri == null || !mounted) return;
+    String? postId = uri.queryParameters['id'];
+    if ((postId == null || postId.isEmpty) && uri.pathSegments.isNotEmpty) {
+      postId = uri.pathSegments.last;
+    }
+    if (postId == null || postId.isEmpty) return;
+    await _openAnnouncementById(postId);
   }
 
   @override

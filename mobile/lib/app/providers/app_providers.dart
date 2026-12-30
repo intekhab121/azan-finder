@@ -13,6 +13,7 @@ import '../../core/models/domain_models.dart';
 import '../../core/repositories/local_test_repository.dart';
 import '../../core/repositories/smart_masjid_repository.dart';
 import '../../core/repositories/supabase_smart_masjid_repository.dart';
+import '../../core/services/fcm_push_service.dart';
 import '../../core/services/media_compression_service.dart';
 import '../../core/services/prayer_notification_scheduler.dart';
 import '../../core/utils/error_formatter.dart';
@@ -448,6 +449,8 @@ class AppSessionNotifier extends StateNotifier<AppSessionState> {
       List<Masjid> followed = state.followedMasjids;
       ActivePrayerSettings activeSettings = state.activePrayerSettings;
       NotificationPreferences prefs = state.notificationPreferences;
+
+      unawaited(FcmPushService.instance.syncToken(_repo));
 
       await Future.wait([
         _repo

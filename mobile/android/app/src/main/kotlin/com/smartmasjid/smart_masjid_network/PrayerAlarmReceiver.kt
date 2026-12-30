@@ -72,6 +72,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val CHANNEL_SOUND = "jamaat_alarm_sound_v3"
         const val CHANNEL_VIBRATE = "jamaat_alarm_vibrate_v3"
+        const val CHANNEL_PUSH = "smart_masjid_alerts"
         const val ACTION_DISMISS = "com.smartmasjid.DISMISS_ALARM"
         private const val PREFS_NAME = "smart_masjid_alarms"
         private const val KEY_LIST = "scheduled_alarms_json"
@@ -128,8 +129,20 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
 
+            val pushChan = NotificationChannel(
+                CHANNEL_PUSH,
+                "Community & Urgent Masjid Notices",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Push alerts when a Masjid or Organization you follow posts an important notice."
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 200, 300)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+
             nm.createNotificationChannel(soundChan)
             nm.createNotificationChannel(vibChan)
+            nm.createNotificationChannel(pushChan)
         }
 
         fun scheduleNativeAlarm(
