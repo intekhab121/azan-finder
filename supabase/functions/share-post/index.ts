@@ -18,10 +18,10 @@ Deno.serve(async (req: Request) => {
   const rawId = (reqUrl.searchParams.get("id") ?? "").trim();
   const postId = rawId.replace(/[^a-zA-Z0-9_\-]/g, "").slice(0, 80);
 
-  let sourceName = "Azan Finder • Ummah";
+  let sourceName = "Majlis • Ummah";
   let category = "COMMUNITY NOTICE";
   let message =
-    "Open this Masjid / Foundation update inside the Azan Finder app. If not installed yet, download Azan Finder first and tap Open in App.";
+    "Open this Masjid / Foundation update inside the Majlis app. If not installed yet, download Majlis first and tap Open in App.";
   let mediaPreview = "";
 
   const sbUrl = Deno.env.get("SUPABASE_URL")?.trim();
@@ -61,16 +61,16 @@ Deno.serve(async (req: Request) => {
   const safeBody = escapeHtml(message).replace(/\n/g, "<br/>");
   const safeMetaDesc = escapeHtml(message.slice(0, 160));
   const safeId = escapeHtml(postId);
-  const deepLinkScheme = `azanfinder://post/${encodeURIComponent(postId)}`;
+  const deepLinkScheme = `majlis://post/${encodeURIComponent(postId)}`;
   const androidIntentUrl =
-    `intent://post/${encodeURIComponent(postId)}#Intent;scheme=azanfinder;package=${PKG_ID};S.browser_fallback_url=${encodeURIComponent(APK_DOWNLOAD_URL)};end`;
+    `intent://post/${encodeURIComponent(postId)}#Intent;scheme=majlis;package=${PKG_ID};S.browser_fallback_url=${encodeURIComponent(APK_DOWNLOAD_URL)};end`;
 
   const html = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${safeTitle} — Azan Finder</title>
+  <title>${safeTitle} — Majlis</title>
   <meta property="og:title" content="${safeTitle} (${safeCategory})" />
   <meta property="og:description" content="${safeMetaDesc}" />
   <meta property="og:type" content="article" />
@@ -97,15 +97,15 @@ Deno.serve(async (req: Request) => {
       <div class="hdr">
         <span class="badge">${safeCategory}</span>
         <h1>${safeTitle}</h1>
-        <p class="sub">Shared from Azan Finder • Smart Masjid Network</p>
+        <p class="sub">Shared from Majlis • Smart Masjid Network</p>
       </div>
       <div class="body">
         ${mediaPreview ? `<img class="img" src="${escapeHtml(mediaPreview)}" alt="Announcement media" />` : ""}
         <div>${safeBody}</div>
-        <a class="btn btn-primary" href="${androidIntentUrl}">Open in Azan Finder App</a>
-        <a class="btn btn-download" href="${APK_DOWNLOAD_URL}">Download Azan Finder (APK)</a>
+        <a class="btn btn-primary" href="${androidIntentUrl}">Open in Majlis App</a>
+        <a class="btn btn-download" href="${APK_DOWNLOAD_URL}">Download Majlis (APK)</a>
         <p class="hint">
-          App install nahi hai? Pehle <strong>Download Azan Finder</strong> par tap karke install karein, phir dobara <strong>Open in Azan Finder App</strong> kholein.${safeId ? "" : ""}
+          App install nahi hai? Pehle <strong>Download Majlis</strong> par tap karke install karein, phir dobara <strong>Open in Majlis App</strong> kholein.${safeId ? "" : ""}
         </p>
       </div>
     </div>

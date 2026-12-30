@@ -428,8 +428,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // First launch opens Azan Finder Account (Login) screen directly
-        expect(find.text('Azan Finder'), findsOneWidget);
+        // First launch opens Majlis Account (Login) screen directly
+        expect(find.text('Majlis'), findsOneWidget);
         expect(find.text('Sign in'), findsWidgets);
 
         // Sign in transitions directly to Strict Permissions Screen (guide video removed)
@@ -459,7 +459,7 @@ void main() {
         );
         await tester.tap(find.text('Allow Location'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Continue to Azan Finder'));
+        await tester.tap(find.text('Continue to Majlis'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 800));
 

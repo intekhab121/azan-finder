@@ -54,7 +54,7 @@ class SmartMasjidNetworkApp extends ConsumerWidget {
     }
 
     return MaterialApp(
-      title: 'Azan Finder • Smart Masjid Network',
+      title: 'Majlis',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

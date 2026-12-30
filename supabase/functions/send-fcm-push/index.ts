@@ -125,7 +125,7 @@ Deno.serve(async (req: Request) => {
     const sourceId = typeof body?.sourceId === "string" ? body.sourceId.trim() : "";
     const announcementId =
       typeof body?.announcementId === "string" ? body.announcementId.trim() : "";
-    const title = typeof body?.title === "string" ? body.title.trim().slice(0, 120) : "Azan Finder Notice";
+    const title = typeof body?.title === "string" ? body.title.trim().slice(0, 120) : "Majlis Notice";
     const messageBody =
       typeof body?.body === "string" ? body.body.trim().slice(0, 320) : "";
 

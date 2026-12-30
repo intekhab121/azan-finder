@@ -27,7 +27,7 @@ class AppLocalizations {
 
   static const Map<String, Map<String, String>> _strings = {
     'en': {
-      'appTitle': 'Smart Masjid Network',
+      'appTitle': 'Majlis',
       'navHome': 'Home',
       'navAcademic': 'Academic',
       'navExplore': 'Explore',
@@ -63,7 +63,7 @@ class AppLocalizations {
       'signOut': 'Sign Out',
     },
     'hi': {
-      'appTitle': 'स्मार्ट मस्जिद नेटवर्क',
+      'appTitle': 'मजलिस',
       'navHome': 'होम',
       'navAcademic': 'अकादमिक',
       'navExplore': 'खोजें',
@@ -99,7 +99,7 @@ class AppLocalizations {
       'signOut': 'लॉग आउट',
     },
     'ur': {
-      'appTitle': 'اسمارٹ مسجد نیٹ ورک',
+      'appTitle': 'مجلس',
       'navHome': 'ہوم',
       'navAcademic': 'تعلیمی',
       'navExplore': 'تلاش کریں',

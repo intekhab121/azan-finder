@@ -242,7 +242,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
                     const Padding(
                       padding: EdgeInsets.only(bottom: 8),
                       child: Text(
-                        'Please grant all 5 permissions above to unlock Azan Finder.',
+                        'Please grant all 5 permissions above to unlock Majlis.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 12,
@@ -261,7 +261,7 @@ class _PermissionsSetupScreenState extends ConsumerState<PermissionsSetupScreen>
                       ),
                     ),
                     child: const Text(
-                      'Continue to Azan Finder',
+                      'Continue to Majlis',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,

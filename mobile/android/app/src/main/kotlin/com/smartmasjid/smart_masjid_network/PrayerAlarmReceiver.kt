@@ -51,7 +51,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             val serviceIntent = Intent(context, PrayerAlarmForegroundService::class.java).apply {
                 putExtra("alarm_id", alarmId)
                 putExtra("title", intent.getStringExtra("title") ?: "Prayer Reminder")
-                putExtra("masjid_name", intent.getStringExtra("masjid_name") ?: "Smart Masjid Network")
+                putExtra("masjid_name", intent.getStringExtra("masjid_name") ?: "Majlis")
                 putExtra("prayer_label", intent.getStringExtra("prayer_label") ?: "Salah")
                 putExtra("jamaat_display", intent.getStringExtra("jamaat_display") ?: "")
                 putExtra("sound_mode", intent.getStringExtra("sound_mode") ?: "sound")

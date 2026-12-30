@@ -60,7 +60,7 @@ class PrayerAlarmActivity : Activity() {
 
         val alarmId = intent.getIntExtra("alarm_id", 9001)
         val title = intent.getStringExtra("title") ?: "Prayer Reminder"
-        val masjidName = intent.getStringExtra("masjid_name") ?: "Smart Masjid Network"
+        val masjidName = intent.getStringExtra("masjid_name") ?: "Majlis"
         val prayerLabel = intent.getStringExtra("prayer_label") ?: "Salah"
         val jamaatDisplay = intent.getStringExtra("jamaat_display") ?: ""
         val soundMode = intent.getStringExtra("sound_mode") ?: "sound"
@@ -147,7 +147,7 @@ class PrayerAlarmActivity : Activity() {
         }
 
         val badge = TextView(this).apply {
-            text = "AZAN FINDER  •  SALAH ALERT"
+            text = "MAJLIS  •  SALAH ALERT"
             textSize = 12.5f
             setTextColor(Color.parseColor("#0F5132"))
             typeface = Typeface.DEFAULT_BOLD

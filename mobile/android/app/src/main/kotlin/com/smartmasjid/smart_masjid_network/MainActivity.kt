@@ -53,7 +53,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "shareText" -> {
                     val text = call.argument<String>("text") ?: ""
-                    val subject = call.argument<String>("subject") ?: "Azan Finder Notice"
+                    val subject = call.argument<String>("subject") ?: "Majlis Notice"
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, subject)

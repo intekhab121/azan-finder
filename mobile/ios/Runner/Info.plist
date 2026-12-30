@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Smart Masjid Network</string>
+	<string>Majlis</string>
 	<key>CFBundleName</key>
 	<string>smart_masjid_network</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

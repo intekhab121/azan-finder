@@ -63,7 +63,7 @@ class PrayerAlarmForegroundService : Service() {
 
     private var currentAlarmId: Int = 9001
     private var currentTitle: String = "Prayer Reminder"
-    private var currentMasjid: String = "Smart Masjid Network"
+    private var currentMasjid: String = "Majlis"
     private var currentPrayer: String = "Salah"
     private var currentJamaat: String = ""
     private var currentSoundMode: String = "sound"
@@ -83,7 +83,7 @@ class PrayerAlarmForegroundService : Service() {
 
         currentAlarmId = intent?.getIntExtra("alarm_id", 9001) ?: 9001
         currentTitle = intent?.getStringExtra("title") ?: "Prayer Reminder"
-        currentMasjid = intent?.getStringExtra("masjid_name") ?: "Smart Masjid Network"
+        currentMasjid = intent?.getStringExtra("masjid_name") ?: "Majlis"
         currentPrayer = intent?.getStringExtra("prayer_label") ?: "Salah"
         currentJamaat = intent?.getStringExtra("jamaat_display") ?: ""
         currentSoundMode = intent?.getStringExtra("sound_mode") ?: "sound"

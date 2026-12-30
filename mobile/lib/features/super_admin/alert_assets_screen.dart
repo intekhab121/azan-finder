@@ -337,7 +337,7 @@ class _AlertAssetsScreenState extends ConsumerState<AlertAssetsScreen> {
                         color: Colors.white),
                     onPressed: () => triggerTestPrayerAlarm(
                       masjidName:
-                          session.activeMasjid?.name ?? 'Azan Finder Preview',
+                          session.activeMasjid?.name ?? 'Majlis Preview',
                       prayerLabel: 'Fajr',
                       jamaatDisplay: '05:15 AM',
                     ),

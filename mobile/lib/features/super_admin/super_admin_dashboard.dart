@@ -523,7 +523,7 @@ class _SuperAdminDashboardState extends ConsumerState<SuperAdminDashboard> {
                     onPressed: () async {
                       if (await _confirmDelete(
                         'Delete ${m.name}?',
-                        'Remove this verified masjid from Smart Masjid Network?',
+                        'Remove this verified masjid from Majlis?',
                       )) {
                         await _runAction(
                           () => repo.deleteMasjid(m.masjidId),

@@ -959,7 +959,7 @@ class SupabaseSmartMasjidRepository implements SmartMasjidRepository {
                 .post(
                   Uri.parse(mirror),
                   headers: const {
-                    'User-Agent': 'AzanFinderApp/1.0 (https://smartmasjid.app)',
+                    'User-Agent': 'MajlisApp/1.0 (https://smartmasjid.app)',
                     'Accept': 'application/json',
                   },
                   body: {'data': overpass},

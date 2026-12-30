@@ -303,11 +303,11 @@ class RichAnnouncementCard extends StatelessWidget {
                         final shareUrl =
                             'https://oyiynwldxbtvjvrddpuo.supabase.co/functions/v1/share-post?id=${Uri.encodeComponent(post.announcementId)}';
                         final shareText =
-                            '${post.sourceName}\n\n$displayText\n\nOpen in Azan Finder:\n$shareUrl';
+                            '${post.sourceName}\n\n$displayText\n\nOpen in Majlis:\n$shareUrl';
                         try {
                           const channel = MethodChannel('com.smartmasjid/share');
                           await channel.invokeMethod('shareText', {
-                            'subject': '${post.sourceName} — Azan Finder',
+                            'subject': '${post.sourceName} — Majlis',
                             'text': shareText,
                           });
                         } catch (_) {

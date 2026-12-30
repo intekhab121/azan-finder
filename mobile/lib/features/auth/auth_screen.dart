@@ -179,7 +179,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Azan Finder',
+                    'Majlis',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                           color: AppColors.primaryDeep,
                           fontWeight: FontWeight.w800,
@@ -400,7 +400,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ),
                         const SizedBox(height: 4),
                         const Text(
-                          'By continuing, you consent to Azan Finder storing your name, email, and chosen location strictly for Masjid alerts and community updates (DPDP Act compliant; delete your account anytime in Profile).',
+                          'By continuing, you consent to Majlis storing your name, email, and chosen location strictly for Masjid alerts and community updates (DPDP Act compliant; delete your account anytime in Profile).',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 11,

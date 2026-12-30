@@ -685,7 +685,7 @@ class ProfileScreen extends ConsumerWidget {
                           color: AppColors.primarySage,
                         ),
                         title: Text(
-                          'Smart Masjid Network',
+                          'Majlis',
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text('Find • Follow • Stay Connected'),

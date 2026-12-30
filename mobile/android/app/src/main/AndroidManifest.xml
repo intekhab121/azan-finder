@@ -15,7 +15,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
-        android:label="Azan Finder"
+        android:label="Majlis"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
 
@@ -40,6 +40,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="majlis" android:host="post" />
                 <data android:scheme="azanfinder" android:host="post" />
             </intent-filter>
             <intent-filter>
