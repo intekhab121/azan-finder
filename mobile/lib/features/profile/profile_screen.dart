@@ -725,6 +725,8 @@ class ProfileScreen extends ConsumerWidget {
                                 'Your Rights (India DPDP Act 2023):\n'
                                 '• Right to access/correct your profile anytime.\n'
                                 '• Right to withdraw consent & erase your account permanently from Profile.\n'
+                                '• Privacy Web URL: https://intekhab121.github.io/azan-finder/privacy.html\n'
+                                '• Deletion Web URL: https://intekhab121.github.io/azan-finder/delete-account.html\n'
                                 '• Grievance Officer: intekhabkhan111996@gmail.com',
                                 style: TextStyle(fontSize: 13, height: 1.45),
                               ),

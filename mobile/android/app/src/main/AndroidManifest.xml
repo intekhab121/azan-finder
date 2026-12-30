@@ -51,6 +51,10 @@
                     android:scheme="https"
                     android:host="oyiynwldxbtvjvrddpuo.supabase.co"
                     android:pathPrefix="/functions/v1/share-post" />
+                <data
+                    android:scheme="https"
+                    android:host="intekhab121.github.io"
+                    android:pathPrefix="/azan-finder" />
             </intent-filter>
         </activity>
 

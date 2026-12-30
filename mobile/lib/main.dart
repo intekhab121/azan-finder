@@ -142,7 +142,7 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
   Future<void> _handleSharedLink(String rawLink) async {
     final uri = Uri.tryParse(rawLink.trim());
     if (uri == null || !mounted) return;
-    String? postId = uri.queryParameters['id'];
+    String? postId = uri.queryParameters['id'] ?? uri.queryParameters['post'];
     if ((postId == null || postId.isEmpty) && uri.pathSegments.isNotEmpty) {
       postId = uri.pathSegments.last;
     }
