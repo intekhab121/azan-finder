@@ -15,6 +15,36 @@ class BookReaderScreen extends StatefulWidget {
 
   const BookReaderScreen({super.key, required this.book});
 
+  static final RegExp _driveFileRegex = RegExp(
+    r'https?://drive\.google\.com/(?:file/d/|open\?id=)([a-zA-Z0-9_-]+)',
+  );
+
+  static String normalizeBookUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    final driveMatch = _driveFileRegex.firstMatch(trimmed);
+    if (driveMatch != null) {
+      final fileId = driveMatch.group(1)!;
+      return 'https://drive.google.com/uc?export=download&confirm=t&id=$fileId';
+    }
+    if (trimmed.contains('dropbox.com') && trimmed.contains('dl=0')) {
+      return trimmed.replaceFirst('dl=0', 'dl=1');
+    }
+    return trimmed;
+  }
+
+  static bool isPageTemplateUrl(String url) =>
+      url.contains('{001}') || url.contains('{page}');
+
+  static String resolvePageImageUrl(String template, int oneBasedPage) {
+    if (template.contains('{001}')) {
+      return template.replaceAll(
+        '{001}',
+        oneBasedPage.toString().padLeft(3, '0'),
+      );
+    }
+    return template.replaceAll('{page}', '$oneBasedPage');
+  }
+
   @override
   State<BookReaderScreen> createState() => _BookReaderScreenState();
 }
@@ -24,6 +54,7 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
 
   late final PageController _pageCtrl;
   File? _localPdf;
+  bool _isPageTemplateMode = false;
   int _totalPages = 0;
   int _currentPage = 1;
   bool _loadingPdf = true;
@@ -45,56 +76,136 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
 
   @override
   void dispose() {
-    if (_localPdf != null) _pageCtrl.dispose();
+    if (_localPdf != null || _isPageTemplateMode) _pageCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _downloadWithResume(String url, File destFile) async {
+    final partFile = File('${destFile.path}.part');
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final existingBytes =
+          await partFile.exists() ? await partFile.length() : 0;
+      final client = http.Client();
+      IOSink? sink;
+      try {
+        final request = http.Request('GET', Uri.parse(url));
+        if (existingBytes > 0) {
+          request.headers['Range'] = 'bytes=$existingBytes-';
+        }
+        final response =
+            await client.send(request).timeout(const Duration(seconds: 45));
+
+        if (response.statusCode == 416 && existingBytes > 0) {
+          await partFile.delete();
+          continue;
+        }
+        if (response.statusCode != 200 && response.statusCode != 206) {
+          throw StateError(
+            'Unable to download book PDF (HTTP ${response.statusCode}).',
+          );
+        }
+
+        final isPartial = response.statusCode == 206 && existingBytes > 0;
+        var received = isPartial ? existingBytes : 0;
+        int totalBytes = 0;
+        if (isPartial) {
+          final rangeHeader = response.headers['content-range'] ?? '';
+          final slashIdx = rangeHeader.lastIndexOf('/');
+          final parsedTot = slashIdx >= 0
+              ? int.tryParse(rangeHeader.substring(slashIdx + 1).trim())
+              : null;
+          totalBytes =
+              parsedTot ?? (existingBytes + (response.contentLength ?? 0));
+        } else {
+          totalBytes = response.contentLength ?? 0;
+        }
+
+        sink = partFile.openWrite(
+          mode: isPartial ? FileMode.append : FileMode.write,
+        );
+        var lastUiUpdateMs = 0;
+        await for (final chunk
+            in response.stream.timeout(const Duration(seconds: 45))) {
+          sink.add(chunk);
+          received += chunk.length;
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (mounted && (nowMs - lastUiUpdateMs > 180 || received == totalBytes)) {
+            lastUiUpdateMs = nowMs;
+            final rxMb = (received / 1048576).toStringAsFixed(1);
+            setState(() {
+              if (totalBytes > 0) {
+                _downloadProgress = (received / totalBytes).clamp(0.0, 1.0);
+                final totMb = (totalBytes / 1048576).toStringAsFixed(1);
+                final pct = ((received / totalBytes) * 100).round();
+                _downloadStatus =
+                    'Downloading PDF... $rxMb / $totMb MB ($pct%)\nResume-safe if paused or disconnected';
+              } else {
+                _downloadProgress = null;
+                _downloadStatus = 'Downloading PDF... $rxMb MB';
+              }
+            });
+          }
+        }
+        await sink.flush();
+        await sink.close();
+        sink = null;
+
+        final finalLen = await partFile.length();
+        if (finalLen < 1024) {
+          await partFile.delete();
+          throw StateError('Downloaded PDF file appears incomplete.');
+        }
+
+        // Verify %PDF- magic header so an HTML webpage isn't cached as corrupt PDF
+        final raf = await partFile.open();
+        final headerBytes = await raf.read(5);
+        await raf.close();
+        final headerStr = String.fromCharCodes(headerBytes);
+        if (!headerStr.startsWith('%PDF-')) {
+          await partFile.delete();
+          throw StateError(
+            'This URL returned a webpage instead of a raw PDF file. Please use a direct Archive.org, GitHub Releases, or CDN .pdf link.',
+          );
+        }
+
+        await partFile.rename(destFile.path);
+        return;
+      } finally {
+        await sink?.close();
+        client.close();
+      }
+    }
   }
 
   Future<void> _initBook() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedPage = prefs.getInt('book_last_${widget.book.bookId}') ?? 1;
+      final normalizedUrl = BookReaderScreen.normalizeBookUrl(widget.book.pdfUrl);
 
+      // Mode 1: Quran-style page-by-page online template ({001} / {page}) — zero large PDF download!
+      if (BookReaderScreen.isPageTemplateUrl(normalizedUrl)) {
+        final count = widget.book.totalPages > 0 ? widget.book.totalPages : 1;
+        final start = savedPage.clamp(1, count);
+        _pageCtrl = PageController(initialPage: start - 1);
+        if (!mounted) return;
+        setState(() {
+          _isPageTemplateMode = true;
+          _totalPages = count;
+          _currentPage = start;
+          _loadingPdf = false;
+        });
+        return;
+      }
+
+      // Mode 2: Resumable local-cached PDF up to 500–600 MB+
       final dir = await getApplicationDocumentsDirectory();
       final booksDir = Directory('${dir.path}/hadith_books');
       if (!await booksDir.exists()) await booksDir.create(recursive: true);
       final file = File('${booksDir.path}/${widget.book.bookId}.pdf');
 
-      if (!await file.exists() || await file.length() < 1000) {
-        final partFile = File('${file.path}.part');
-        final client = http.Client();
-        try {
-          final request = http.Request('GET', Uri.parse(widget.book.pdfUrl));
-          final response =
-              await client.send(request).timeout(const Duration(seconds: 45));
-          if (response.statusCode != 200) {
-            throw StateError(
-              'Unable to download book PDF (${response.statusCode}).',
-            );
-          }
-          final contentLength = response.contentLength ?? 0;
-          var received = 0;
-          final sink = partFile.openWrite();
-          await for (final chunk in response.stream) {
-            sink.add(chunk);
-            received += chunk.length;
-            if (mounted && contentLength > 0) {
-              setState(() {
-                _downloadProgress = (received / contentLength).clamp(0.0, 1.0);
-                final rxMb = (received / 1048576).toStringAsFixed(1);
-                final totMb = (contentLength / 1048576).toStringAsFixed(1);
-                _downloadStatus = 'Downloading PDF... $rxMb / $totMb MB';
-              });
-            }
-          }
-          await sink.flush();
-          await sink.close();
-          if (await partFile.length() < 1000) {
-            throw StateError('Downloaded PDF file appears incomplete.');
-          }
-          await partFile.rename(file.path);
-        } finally {
-          client.close();
-        }
+      if (!await file.exists() || await file.length() < 1024) {
+        await _downloadWithResume(normalizedUrl, file);
       }
 
       int count = widget.book.totalPages;
@@ -219,16 +330,35 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
                 });
                 _savePage(pageNum);
               },
-              itemBuilder: (_, idx) => _RenderedPdfPage(
-                pdfPath: _localPdf!.path,
-                pageIndex: idx,
-                zoomScale: _zoomScale,
-                onScaleChanged: (s) {
-                  if ((s - _zoomScale).abs() > 0.04) {
-                    setState(() => _zoomScale = s);
-                  }
-                },
-              ),
+              itemBuilder: (_, idx) => _isPageTemplateMode
+                  ? _RemoteBookPage(
+                      imageUrl: BookReaderScreen.resolvePageImageUrl(
+                        BookReaderScreen.normalizeBookUrl(widget.book.pdfUrl),
+                        idx + 1,
+                      ),
+                      nextImageUrl: idx + 1 < _totalPages
+                          ? BookReaderScreen.resolvePageImageUrl(
+                              BookReaderScreen.normalizeBookUrl(widget.book.pdfUrl),
+                              idx + 2,
+                            )
+                          : null,
+                      zoomScale: _zoomScale,
+                      onScaleChanged: (s) {
+                        if ((s - _zoomScale).abs() > 0.04) {
+                          setState(() => _zoomScale = s);
+                        }
+                      },
+                    )
+                  : _RenderedPdfPage(
+                      pdfPath: _localPdf!.path,
+                      pageIndex: idx,
+                      zoomScale: _zoomScale,
+                      onScaleChanged: (s) {
+                        if ((s - _zoomScale).abs() > 0.04) {
+                          setState(() => _zoomScale = s);
+                        }
+                      },
+                    ),
             ),
           ),
           if (_showOverlay)
@@ -314,6 +444,29 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
                       icon: const Icon(Icons.zoom_in_rounded,
                           color: Colors.white),
                     ),
+                    if (!_isPageTemplateMode && _localPdf != null)
+                      IconButton(
+                        tooltip: 'Delete Cached PDF',
+                        onPressed: () async {
+                          final file = _localPdf;
+                          if (file != null && await file.exists()) {
+                            await file.delete();
+                          }
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Offline PDF cache cleared.'),
+                              ),
+                            );
+                            Navigator.pop(context);
+                          }
+                        },
+                        icon: const Icon(
+                          Icons.cleaning_services_outlined,
+                          color: Colors.white70,
+                          size: 20,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -470,5 +623,89 @@ class _RenderedPdfPageState extends State<_RenderedPdfPage> {
       );
     }
     return const Center(child: CircularProgressIndicator());
+  }
+}
+
+class _RemoteBookPage extends StatefulWidget {
+  final String imageUrl;
+  final String? nextImageUrl;
+  final double zoomScale;
+  final ValueChanged<double> onScaleChanged;
+
+  const _RemoteBookPage({
+    required this.imageUrl,
+    this.nextImageUrl,
+    required this.zoomScale,
+    required this.onScaleChanged,
+  });
+
+  @override
+  State<_RemoteBookPage> createState() => _RemoteBookPageState();
+}
+
+class _RemoteBookPageState extends State<_RemoteBookPage> {
+  final TransformationController _transformCtrl = TransformationController();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.nextImageUrl != null) {
+      precacheImage(
+        NetworkImage(widget.nextImageUrl!),
+        context,
+        onError: (_, __) {},
+      );
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _RemoteBookPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.zoomScale - widget.zoomScale).abs() > 0.01) {
+      final current = _transformCtrl.value.getMaxScaleOnAxis();
+      if ((current - widget.zoomScale).abs() > 0.02) {
+        _transformCtrl.value = Matrix4.diagonal3Values(
+          widget.zoomScale,
+          widget.zoomScale,
+          1.0,
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _transformCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InteractiveViewer(
+      transformationController: _transformCtrl,
+      minScale: 1.0,
+      maxScale: 3.5,
+      onInteractionEnd: (_) {
+        widget.onScaleChanged(_transformCtrl.value.getMaxScaleOnAxis());
+      },
+      child: Container(
+        color: const Color(0xFFFDFBF5),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 20),
+        child: Image.network(
+          widget.imageUrl,
+          fit: BoxFit.contain,
+          loadingBuilder: (_, child, prog) => prog == null
+              ? child
+              : const Center(child: CircularProgressIndicator()),
+          errorBuilder: (_, __, ___) => const Center(
+            child: Text(
+              'Unable to load page image. Check your internet connection.',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

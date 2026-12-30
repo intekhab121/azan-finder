@@ -123,10 +123,12 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
     final titleCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     final externalUrlCtrl = TextEditingController();
+    final totalPagesCtrl = TextEditingController();
     var category = _partition == 0 ? 'hadith_book' : 'book';
     Uint8List? coverBytes;
     File? pdfFile;
     int detectedPages = 0;
+    double pdfSizeMb = 0;
     bool uploading = false;
 
     final saved = await showModalBottomSheet<bool>(
@@ -221,6 +223,23 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                                 );
                                 final p = picked?.path;
                                 if (p != null) {
+                                  final candidate = File(p);
+                                  final lenBytes = await candidate.length();
+                                  final sizeMb = lenBytes / 1048576;
+                                  if (lenBytes > 48 * 1024 * 1024) {
+                                    if (ctx.mounted) {
+                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                        SnackBar(
+                                          duration: const Duration(seconds: 6),
+                                          backgroundColor: AppColors.unlistedRed,
+                                          content: Text(
+                                            'PDF is ${sizeMb.toStringAsFixed(1)} MB (direct upload max is 48 MB). Host huge 500–600 MB books free on Archive.org or GitHub Releases and paste the HTTPS link below.',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                    return;
+                                  }
                                   int pages = 0;
                                   try {
                                     pages = await _pdfChannel.invokeMethod<int>(
@@ -230,7 +249,8 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                                         0;
                                   } catch (_) {}
                                   setModal(() {
-                                    pdfFile = File(p);
+                                    pdfFile = candidate;
+                                    pdfSizeMb = sizeMb;
                                     detectedPages = pages;
                                     if (titleCtrl.text.trim().isEmpty) {
                                       titleCtrl.text =
@@ -247,7 +267,7 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                         ),
                         label: Text(
                           pdfFile != null
-                              ? 'PDF ($detectedPages p)'
+                              ? 'PDF (${pdfSizeMb.toStringAsFixed(1)} MB • $detectedPages p)'
                               : 'Select PDF *',
                         ),
                       ),
@@ -259,8 +279,17 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                   controller: externalUrlCtrl,
                   keyboardType: TextInputType.url,
                   decoration: const InputDecoration(
-                    labelText: 'Or External PDF CDN / R2 URL (optional)',
-                    hintText: 'https://cdn.example.com/sahih-bukhari.pdf',
+                    labelText: 'Large Book HTTPS Link (500 MB+ PDF or p_{001}.jpg)',
+                    hintText: 'https://archive.org/download/.../bukhari.pdf',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: totalPagesCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Total Pages (required only for p_{001}.jpg links)',
+                    hintText: 'e.g. 850',
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -297,6 +326,12 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                             if (hasValidExtUrl) {
                               pdfUrl = extUrl;
                             } else {
+                              final len = await pdfFile!.length();
+                              if (len > 48 * 1024 * 1024) {
+                                throw StateError(
+                                  'PDF exceeds 48 MB direct upload cap. Host huge books on Archive.org or GitHub Releases and paste the HTTPS URL.',
+                                );
+                              }
                               final pdfBytes = await pdfFile!.readAsBytes();
                               pdfUrl = await repo.uploadMediaBytes(
                                 bucket: 'hadith-books',
@@ -305,6 +340,8 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                                 contentType: 'application/pdf',
                               );
                             }
+                            final manualPages =
+                                int.tryParse(totalPagesCtrl.text.trim()) ?? 0;
                             await repo.upsertHadithBook(
                               HadithBook(
                                 bookId: bookId,
@@ -313,7 +350,9 @@ class _HadithBooksScreenState extends ConsumerState<HadithBooksScreen> {
                                 category: category,
                                 coverUrl: coverUrl,
                                 pdfUrl: pdfUrl,
-                                totalPages: detectedPages,
+                                totalPages: detectedPages > 0
+                                    ? detectedPages
+                                    : manualPages,
                               ),
                             );
                             if (ctx.mounted) Navigator.pop(ctx, true);

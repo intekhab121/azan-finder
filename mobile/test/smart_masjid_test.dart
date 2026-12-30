@@ -13,6 +13,7 @@ import 'package:smart_masjid_network/core/services/prayer_notification_scheduler
 import 'package:smart_masjid_network/core/utils/error_formatter.dart' as app_err;
 import 'package:smart_masjid_network/core/widgets/announcement_feed_widgets.dart';
 import 'package:smart_masjid_network/features/community/community_screen.dart';
+import 'package:smart_masjid_network/features/hadith/book_reader_screen.dart';
 import 'package:smart_masjid_network/features/hadith/hadith_books_screen.dart';
 import 'package:smart_masjid_network/features/home/home_screen.dart';
 import 'package:smart_masjid_network/features/masjid/masjid_detail_screen.dart';
@@ -1216,6 +1217,27 @@ void main() {
 
         await normalRepo.deleteAccount();
         expect(await normalRepo.getCurrentUser(), isNull);
+
+        // Large 500-600 MB book URL normalization & Quran-style page-template mode
+        expect(
+          BookReaderScreen.normalizeBookUrl(
+            'https://drive.google.com/file/d/1AbCdEfGhIjK/view?usp=sharing',
+          ),
+          'https://drive.google.com/uc?export=download&confirm=t&id=1AbCdEfGhIjK',
+        );
+        expect(
+          BookReaderScreen.isPageTemplateUrl(
+            'https://cdn.jsdelivr.net/gh/intekhab121/azan-finder@main/book_pages/p_{001}.jpg',
+          ),
+          isTrue,
+        );
+        expect(
+          BookReaderScreen.resolvePageImageUrl(
+            'https://cdn.jsdelivr.net/gh/intekhab121/azan-finder@main/book_pages/p_{001}.jpg',
+            7,
+          ),
+          'https://cdn.jsdelivr.net/gh/intekhab121/azan-finder@main/book_pages/p_007.jpg',
+        );
       },
     );
   });
